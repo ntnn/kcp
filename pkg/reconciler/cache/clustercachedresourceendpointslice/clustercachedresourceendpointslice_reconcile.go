@@ -72,7 +72,8 @@ func (c *controller) reconcile(ctx context.Context, endpoints *cachev1alpha1.Clu
 	// The slice turns a ClusterCachedResource of another workspace into something
 	// served. One that is no member of the identity it claims gets no endpoints.
 	if c.identityResolver != nil {
-		member, err := holder.Serves(c.identityResolver, holder.ForClusterCachedResource(clusterCachedResource))
+		identityHash := clusterCachedResource.Status.IdentityHash
+		resolution, err := c.identityResolver.Resolve(identityHash)
 		if err != nil {
 			conditions.MarkFalse(
 				endpoints,
@@ -85,7 +86,8 @@ func (c *controller) reconcile(ctx context.Context, endpoints *cachev1alpha1.Clu
 			)
 			return err
 		}
-		if !member {
+		reference := holder.ForClusterCachedResource(clusterCachedResource).Reference()
+		if identityHash == "" || !resolution.Valid() || !resolution.IsMember(reference) {
 			endpoints.Status.ClusterCachedResourceEndpoints = nil
 			conditions.MarkFalse(
 				endpoints,
@@ -99,6 +101,26 @@ func (c *controller) reconcile(ctx context.Context, endpoints *cachev1alpha1.Clu
 			// A change of the identity enqueues the slice again.
 			return nil
 		}
+
+		// Only follow a log that continues the one this slice accepted before. A log
+		// that is shorter or another branch is an old copy or the work of a stolen key.
+		pin, accepted := holder.NextPin(endpoints.Status.IdentityPin, resolution)
+		if !accepted {
+			endpoints.Status.ClusterCachedResourceEndpoints = nil
+			conditions.MarkFalse(
+				endpoints,
+				cachev1alpha1.ClusterCachedResourceValid,
+				identityv1alpha1.PinRefusedReason,
+				conditionsv1alpha1.ConditionSeverityError,
+				"The log of identity %s of ClusterCachedResource %s|%s does not extend the log this slice accepted at position %d",
+				identityHash,
+				clusterCachedResourcePath,
+				endpoints.Spec.ClusterCachedResource.Name,
+				pin.Sequence,
+			)
+			return nil
+		}
+		endpoints.Status.IdentityPin = pin
 	}
 	conditions.MarkTrue(endpoints, cachev1alpha1.ClusterCachedResourceValid)
 

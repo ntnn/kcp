@@ -18,7 +18,10 @@ package clustercachedresourceendpointslice
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"fmt"
+	"strconv"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -37,6 +40,8 @@ import (
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
 	topologyv1alpha1 "github.com/kcp-dev/sdk/apis/topology/v1alpha1"
 	"github.com/kcp-dev/sdk/identity"
+
+	"github.com/kcp-dev/kcp/pkg/identity/holder"
 )
 
 func TestReconcile(t *testing.T) {
@@ -307,4 +312,129 @@ func TestReconcile_identityMember(t *testing.T) {
 			require.Empty(t, endpoints.Status.ClusterCachedResourceEndpoints)
 		})
 	}
+}
+
+// signedLog returns the events of a log with count events that names the resource.
+func signedLog(t *testing.T, resource *cachev1alpha1.ClusterCachedResource, count int) []identity.Event {
+	t.Helper()
+	members := []identity.HolderReference{holder.ForClusterCachedResource(resource).Reference()}
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	nextPublic, next, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+
+	inception, err := identity.Sign(identity.Event{Inception: &identity.Inception{
+		Version:        identity.FormatVersion,
+		Algorithm:      identity.AlgorithmEd25519SHA256,
+		PublicKey:      public,
+		NextKeyDigests: []string{identity.KeyDigest(nextPublic)},
+		Members:        members,
+	}}, private)
+	require.NoError(t, err)
+	events := []identity.Event{inception}
+
+	for len(events) < count {
+		previous, err := identity.Digest(events[len(events)-1])
+		require.NoError(t, err)
+		public, _ := next.Public().(ed25519.PublicKey)
+		followingPublic, following, err := ed25519.GenerateKey(rand.Reader)
+		require.NoError(t, err)
+		event, err := identity.Sign(identity.Event{Rotate: &identity.Rotate{
+			Version:        identity.FormatVersion,
+			Algorithm:      identity.AlgorithmEd25519SHA256,
+			Sequence:       int64(len(events)),
+			Previous:       previous,
+			PublicKey:      public,
+			NextKeyDigests: []string{identity.KeyDigest(followingPublic)},
+			Members:        members,
+		}}, next)
+		require.NoError(t, err)
+		events = append(events, event)
+		next = following
+	}
+	return events
+}
+
+// S4, S11: a slice follows the log of the identity it accepted and nothing else.
+func TestReconcile_identityPin(t *testing.T) {
+	t.Parallel()
+
+	resource := &cachev1alpha1.ClusterCachedResource{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        "my-cr",
+			Annotations: map[string]string{logicalcluster.AnnotationKey: "provider"},
+		},
+	}
+	events := signedLog(t, resource, 3)
+	hash, err := identity.Digest(events[0])
+	require.NoError(t, err)
+	resource.Status.IdentityHash = hash
+
+	// stored is what the cache has of the resource; the test rolls it back and forth.
+	stored := resource.DeepCopy()
+	version := 0
+	store := func(hash string, log []identity.Event) {
+		version++
+		stored = resource.DeepCopy()
+		stored.ResourceVersion = strconv.Itoa(version)
+		stored.Status.IdentityHash = hash
+		stored.Status.Identity = &identityv1alpha1.HolderStatus{Log: identity.EventsToAPI(log)}
+	}
+	resolver := identity.NewResolver(nil)
+	resolver.Register(func(string) ([]identity.Holder, error) {
+		return []identity.Holder{holder.ForClusterCachedResource(stored)}, nil
+	})
+	c := &controller{
+		identityResolver: resolver,
+		getClusterCachedResource: func(logicalcluster.Path, string) (*cachev1alpha1.ClusterCachedResource, error) {
+			return stored, nil
+		},
+		getAPIExport: func(_ logicalcluster.Path, name string) (*apisv1alpha2.APIExport, error) {
+			return nil, apierrors.NewNotFound(apisv1alpha2.Resource("apiexports"), name)
+		},
+	}
+	endpoints := &cachev1alpha1.ClusterCachedResourceEndpointSlice{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        "my-slice",
+			Annotations: map[string]string{logicalcluster.AnnotationKey: "consumer"},
+		},
+	}
+	endpoints.Spec.ClusterCachedResource.Name = "my-cr"
+
+	reconcile := func() (*identityv1alpha1.Pin, string) {
+		require.NoError(t, c.reconcile(t.Context(), endpoints))
+		return endpoints.Status.IdentityPin, conditions.GetReason(endpoints, cachev1alpha1.ClusterCachedResourceValid)
+	}
+
+	store(hash, events[:2])
+	pin, reason := reconcile()
+	require.NotNil(t, pin, "the slice pins the head of the log it first accepts")
+	require.Equal(t, int64(1), pin.Sequence)
+	require.Empty(t, reason)
+
+	store(hash, events)
+	pin, reason = reconcile()
+	require.Equal(t, int64(2), pin.Sequence, "a log that extends the pin advances it")
+	require.Empty(t, reason)
+	accepted := pin.DeepCopy()
+
+	store(hash, events[:2])
+	pin, reason = reconcile()
+	require.Equal(t, accepted, pin, "a shorter log is refused and the pin stays")
+	require.Equal(t, identityv1alpha1.PinRefusedReason, reason)
+	require.Empty(t, endpoints.Status.ClusterCachedResourceEndpoints)
+
+	// Another identity behind the same name: the resource was replaced.
+	other := signedLog(t, resource, 1)
+	otherHash, err := identity.Digest(other[0])
+	require.NoError(t, err)
+	store(otherHash, other)
+	pin, reason = reconcile()
+	require.Equal(t, accepted, pin, "another log is refused and the pin stays")
+	require.Equal(t, identityv1alpha1.PinRefusedReason, reason)
+
+	store(hash, events)
+	pin, reason = reconcile()
+	require.Equal(t, accepted, pin, "the accepted log is followed again")
+	require.Empty(t, reason)
 }

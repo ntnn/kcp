@@ -221,6 +221,10 @@ func TestClusterCachedResource(t *testing.T) {
 	require.NotNil(t, joined.Status.Identity)
 	require.Len(t, joined.Status.Identity.Log, 2, "naming a member rotates once")
 	c.sliceCondition(t, joiner, "sheriffs", corev1.ConditionTrue, "")
+	endpoints, err := c.kcp.Cluster(joiner).CacheV1alpha1().ClusterCachedResourceEndpointSlices().Get(t.Context(), "sheriffs", metav1.GetOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, endpoints.Status.IdentityPin, "the slice pins the log it accepted")
+	assert.Equal(t, int64(1), endpoints.Status.IdentityPin.Sequence)
 	assert.Equal(t, hash, c.cachedResource(t, owner, "sheriffs", replicates(1)).Status.IdentityHash)
 
 	t.Log("F7: the owner removes it, it stops replicating and loses its endpoints")

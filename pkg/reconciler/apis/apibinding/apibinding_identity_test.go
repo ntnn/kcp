@@ -174,7 +174,7 @@ func TestNextIdentityPin(t *testing.T) {
 	for title, cas := range cases {
 		t.Run(title, func(t *testing.T) {
 			t.Parallel()
-			pin, accepted := nextIdentityPin(cas.pinned, cas.resolution)
+			pin, accepted := holder.NextPin(cas.pinned, cas.resolution)
 			assert.Equal(t, cas.accepted, accepted)
 			assert.Equal(t, cas.pin, pin)
 		})

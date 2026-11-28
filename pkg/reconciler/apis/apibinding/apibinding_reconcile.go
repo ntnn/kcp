@@ -42,8 +42,8 @@ import (
 	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
-	"github.com/kcp-dev/sdk/identity"
 
+	"github.com/kcp-dev/kcp/pkg/identity/holder"
 	"github.com/kcp-dev/kcp/pkg/logging"
 )
 
@@ -246,7 +246,7 @@ func (r *bindingReconciler) reconcile(ctx context.Context, apiBinding *apisv1alp
 
 		// Only follow a log that continues the one this binding accepted before. A log
 		// that is shorter or another branch is an old copy or the work of a stolen key.
-		pin, accepted := nextIdentityPin(pinnedIdentity(apiBinding, apiExport.Status.IdentityHash), resolution)
+		pin, accepted := holder.NextPin(pinnedIdentity(apiBinding, apiExport.Status.IdentityHash), resolution)
 		if !accepted {
 			conditions.MarkFalse(
 				apiBinding,
@@ -882,21 +882,4 @@ func pinnedIdentity(apiBinding *apisv1alpha2.APIBinding, identityHash string) *i
 		}
 	}
 	return nil
-}
-
-// nextIdentityPin returns the pin a binding stores after it looked at the verified
-// state of an identity, and whether the binding accepts that state. A binding that
-// is refused keeps its pin.
-//
-// An identity without a log has no pin. A binding that pinned a log does not go back
-// to an identity without one.
-func nextIdentityPin(pinned *identityv1alpha1.Pin, resolution identity.Resolution) (*identityv1alpha1.Pin, bool) {
-	if resolution.Unlogged {
-		return pinned, pinned == nil
-	}
-	if pinned != nil && !identity.Extends(identity.PinFromAPI(*pinned), resolution.State) {
-		return pinned, false
-	}
-	pin := identity.PinToAPI(identity.PinOf(resolution.State))
-	return &pin, true
 }
