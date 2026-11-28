@@ -39,7 +39,8 @@ func (run *pass) storeStatus() error {
 	}
 
 	if run.next != nil && !PublicKey(run.next).Equal(run.state.MasterKey) {
-		generation := run.state.Generation + 1
+		// At the highest generation the offer cannot become a transition any more. It still names the key for a recovery.
+		generation, _ := run.nextGeneration()
 		offer, err := SignNextMaster(run.next, run.hash, generation)
 		if err != nil {
 			return err

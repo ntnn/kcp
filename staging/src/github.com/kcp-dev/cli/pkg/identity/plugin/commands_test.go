@@ -18,6 +18,7 @@ package plugin
 
 import (
 	"crypto/ed25519"
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -177,6 +178,20 @@ func TestSign(t *testing.T) {
 				o.Generation = 5
 			},
 			wantErr: "not above the generation 5",
+		},
+		"R7: an identity at the highest generation": {
+			export: func() *apisv1alpha2.APIExport {
+				export := outsideExport(ownerCluster, master)
+				statement, err := identity.SignStatement(master, identity.Statement{
+					Version: identity.FormatVersion, Algorithm: identity.Algorithm,
+					IdentityHash: export.Status.IdentityHash, Generation: math.MaxInt64, MasterKey: identity.PublicKey(master),
+				})
+				require.NoError(t, err)
+				export.Status.Identity.Current = new(identity.StatementToAPI(statement))
+				return export
+			}(),
+			configure: func(o *SignOptions) { o.KeyFile = writeKey(t, master) },
+			wantErr:   "highest generation",
 		},
 		"a holder without an identity hash": {
 			export:    exportIn(ownerCluster, ""),
@@ -518,6 +533,7 @@ func TestRecover(t *testing.T) {
 	})
 
 	refused := map[string]struct {
+		mutate    func(*apisv1alpha2.APIExport)
 		configure func(*RecoverOptions)
 		wantErr   string
 	}{
@@ -540,6 +556,13 @@ func TestRecover(t *testing.T) {
 			configure: func(o *RecoverOptions) { o.OfferedKey = true },
 			wantErr:   "offers no master key",
 		},
+		"a recovery with the highest counter": {
+			mutate: func(export *apisv1alpha2.APIExport) {
+				export.Status.Identity.Recovery = &identityv1alpha1.Recovery{Counter: math.MaxInt64}
+			},
+			configure: func(o *RecoverOptions) { o.MasterKey = encodeKey(identity.PublicKey(newKey(t))) },
+			wantErr:   "cannot be recovered again",
+		},
 		"a key that is none": {
 			configure: func(o *RecoverOptions) { o.MasterKey = "c2hvcnQ=" },
 			wantErr:   "expected 32",
@@ -549,7 +572,11 @@ func TestRecover(t *testing.T) {
 		t.Run(title, func(t *testing.T) {
 			t.Parallel()
 
-			w := newWorld(t, []runtime.Object{outsideExport(ownerCluster, master)})
+			export := outsideExport(ownerCluster, master)
+			if cas.mutate != nil {
+				cas.mutate(export)
+			}
+			w := newWorld(t, []runtime.Object{export})
 			require.ErrorContains(t, run(w, cas.configure), cas.wantErr)
 			assert.Nil(t, w.export(ownerCluster).Spec.Identity.Recovery)
 		})

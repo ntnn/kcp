@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 
 	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
@@ -50,7 +51,7 @@ func (run *pass) sign() error {
 		run.problems = append(run.problems, problem)
 	}
 	if replace {
-		generation := run.state.Generation + 1
+		generation, _ := run.nextGeneration()
 		proof, err := SignNextMaster(run.next, run.hash, generation)
 		if err != nil {
 			return err
@@ -104,8 +105,22 @@ func membersProblem(members []HolderReference) string {
 	return ""
 }
 
-// chainFull explains why no further transition is signed.
-const chainFull = "the chain of the identity is full, only a recovery starts a new one"
+const (
+	// chainFull explains why no further transition is signed.
+	chainFull = "the chain of the identity is full, only a recovery starts a new one"
+	// generationExhausted explains why nothing more is signed below the current anchor.
+	generationExhausted = "the generation of the identity cannot rise any more, only a recovery starts it again"
+)
+
+// nextGeneration returns the generation of the next statement of the identity.
+// It returns false when the identity is at the highest generation there is;
+// the generation returned is then that highest one.
+func (run *pass) nextGeneration() (int64, bool) {
+	if run.state.Generation == math.MaxInt64 {
+		return math.MaxInt64, false
+	}
+	return run.state.Generation + 1, true
+}
 
 // wasNamedNext reports whether a transition of the identity named the key as next master key.
 func (run *pass) wasNamedNext(key ed25519.PublicKey) bool {
@@ -135,6 +150,9 @@ func (run *pass) replacementDue() (bool, string) {
 	}
 	if len(run.state.Chain) >= MaxChainLength {
 		return false, identityv1alpha1.NewMasterKeyAnnotation + ": " + chainFull
+	}
+	if _, ok := run.nextGeneration(); !ok {
+		return false, identityv1alpha1.NewMasterKeyAnnotation + ": " + generationExhausted
 	}
 	return true, ""
 }
@@ -190,12 +208,17 @@ func (run *pass) signMembers(key ed25519.PrivateKey) error {
 		run.problems = append(run.problems, field+problem)
 		return nil
 	}
+	generation, ok := run.nextGeneration()
+	if !ok {
+		run.problems = append(run.problems, field+generationExhausted)
+		return nil
+	}
 
 	statement, err := SignStatement(key, Statement{
 		Version:      FormatVersion,
 		Algorithm:    Algorithm,
 		IdentityHash: run.hash,
-		Generation:   run.state.Generation + 1,
+		Generation:   generation,
 		MasterKey:    PublicKey(key),
 		Members:      desired,
 	})

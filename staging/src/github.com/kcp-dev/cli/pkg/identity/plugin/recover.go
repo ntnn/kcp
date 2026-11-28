@@ -21,6 +21,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/spf13/cobra"
 
@@ -115,6 +116,9 @@ func (o *RecoverOptions) Run(ctx context.Context) error {
 	if counter == 0 {
 		counter = 1
 		if h.status != nil && h.status.Recovery != nil {
+			if h.status.Recovery.Counter == math.MaxInt64 {
+				return fmt.Errorf("identity %s has a recovery with the highest counter there is: it cannot be recovered again", h.identityHash)
+			}
 			counter = h.status.Recovery.Counter + 1
 		}
 	}

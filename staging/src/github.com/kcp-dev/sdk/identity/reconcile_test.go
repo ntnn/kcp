@@ -20,6 +20,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -1338,6 +1339,59 @@ func TestReconciler_Reconcile_chainFull(t *testing.T) {
 	assert.Len(t, owner.status.Chain, MaxChainLength, "no transition is signed beyond the limit")
 	w.requireValid(owner)
 	w.requireProblem(owner, "the chain of the identity is full")
+}
+
+// R7: whoever has the master key can sign the highest generation there is.
+// The owner cannot sign above it; a recovery starts the identity again.
+func TestReconciler_Reconcile_generationExhausted(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	owner := w.nativeOwner()
+	intruder := w.join(owner, "cluster-x", "intruder")
+	w.settle()
+	w.requireInvalid(intruder, identityv1alpha1.IdentityNotMemberReason)
+
+	step(t, "the intruder got hold of the master key and names itself with the highest generation", func() {
+		leaked, err := ReadKey(w.secretOf(owner), SecretKeyMaster)
+		require.NoError(t, err)
+		intruder.spec.Statement = new(StatementToAPI(w.fix.statement(leaked, owner.hash, math.MaxInt64, intruder.reference)))
+		w.settle()
+
+		w.requireValid(intruder)
+		w.requireValid(owner)
+		assert.Equal(t, int64(math.MaxInt64), w.state(owner.hash).Generation)
+	})
+
+	step(t, "the owner cannot sign the intruder out", func() {
+		owner.spec.Members = apiReferences(owner.reference)
+		w.settle()
+
+		w.requireProblem(owner, "the generation of the identity cannot rise any more")
+		w.requireValid(intruder)
+	})
+
+	step(t, "the owner cannot move to another master key either, and offers the key for a recovery", func() {
+		owner.Annotations = map[string]string{identityv1alpha1.NewMasterKeyAnnotation: "true"}
+		w.settle()
+
+		w.requireProblem(owner, "the generation of the identity cannot rise any more")
+		assert.Empty(t, owner.status.Chain)
+		require.NotNil(t, owner.status.KeyOffer)
+		w.requireValid(intruder)
+	})
+
+	step(t, "a recovery to the offered key starts the identity again without the intruder", func() {
+		recovery, err := SignRecovery(w.fix.platform, owner.hash, 1, owner.status.KeyOffer.MasterKey, nil)
+		require.NoError(t, err)
+		owner.spec.Recovery = new(RecoveryToAPI(recovery))
+		owner.spec.Members = nil
+		w.settle()
+
+		w.requireValid(owner)
+		w.requireInvalid(intruder, identityv1alpha1.IdentityNotMemberReason)
+		assert.Equal(t, int64(0), w.state(owner.hash).Generation, "generations start again below a recovery")
+	})
 }
 
 func TestReconciler_Reconcile_deletion(t *testing.T) {
