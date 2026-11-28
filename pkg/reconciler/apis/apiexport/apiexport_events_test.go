@@ -58,7 +58,7 @@ func TestDeleteHandlers(t *testing.T) {
 					secrets, shards, slices := &recordingGVREventSource{}, &recordingInformer{}, &recordingInformer{}
 					c, err := NewController(client, factory.Apis().V1alpha2().APIExports(),
 						&recordingSliceInformer{informer: slices}, &recordingShardInformer{informer: shards},
-						nil, kubeFactory.Core().V1().Namespaces(), kubeFactory.Core().V1().Secrets(), secrets, "root")
+						nil, kubeFactory.Core().V1().Namespaces(), kubeFactory.Core().V1().Secrets(), secrets, "root", nil, nil)
 					require.NoError(t, err)
 					t.Cleanup(c.queue.ShutDown)
 					export := &apisv1alpha2.APIExport{ObjectMeta: metav1.ObjectMeta{

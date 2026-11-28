@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"slices"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
@@ -92,7 +93,18 @@ func (c *controller) reconcile(ctx context.Context, apiExport *apisv1alpha2.APIE
 	// Ref exists - make sure it's valid. A failure is reported on the
 	// IdentityValid condition and is not retried: it is a wrong or missing
 	// secret, and the export is reconciled again when that secret changes.
-	c.reconcileIdentity(ctx, apiExport)
+	if c.identityReconciler == nil {
+		c.reconcileIdentity(ctx, apiExport)
+	} else {
+		finalizers := slices.Clone(apiExport.Finalizers)
+		if err := c.identityReconciler.Reconcile(ctx, NewHolder(apiExport)); err != nil {
+			return err
+		}
+		// Metadata and status are never committed together.
+		if !slices.Equal(finalizers, apiExport.Finalizers) {
+			return nil
+		}
+	}
 
 	// Ensure the APIExportEndpointSlice exists
 	if _, ok := apiExport.Annotations[apisv1alpha2.APIExportEndpointSliceSkipAnnotation]; !ok {
@@ -170,9 +182,14 @@ func (c *controller) ensureSecretNamespaceExists(ctx context.Context, clusterNam
 }
 
 func (c *controller) createIdentitySecret(ctx context.Context, clusterName logicalcluster.Path, apiExportName string) error {
-	secret, err := identity.GenerateIdentitySecret(ctx, c.secretNamespace, apiExportName)
-	if err != nil {
-		return err
+	// A native identity has no legacy key, its keys are added with its log.
+	secret := identity.NewSecret(c.secretNamespace, apiExportName)
+	if c.identityReconciler == nil {
+		var err error
+		secret, err = identity.GenerateIdentitySecret(ctx, c.secretNamespace, apiExportName)
+		if err != nil {
+			return err
+		}
 	}
 	secret.Annotations[logicalcluster.AnnotationKey] = clusterName.String()
 

@@ -19,6 +19,7 @@ package apiexport
 import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/tools/cache"
 
 	"github.com/kcp-dev/logicalcluster/v3"
 	"github.com/kcp-dev/sdk/apis/apis"
@@ -28,6 +29,7 @@ import (
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
 
 	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/kcp/pkg/indexers"
 )
 
 // holderResource is the resource an APIExport is named by in the log of an identity.
@@ -105,4 +107,30 @@ func (holder Holder) Conditions() conditions.Setter {
 // ValidCondition returns the IdentityValid condition of an APIExport.
 func (holder Holder) ValidCondition() conditionsv1alpha1.ConditionType {
 	return apisv1alpha2.APIExportIdentityValid
+}
+
+// HolderLookup returns the lookup of the APIExports that claim an identity hash:
+// those of this shard and those replicated from other shards.
+// Both indexers need the APIExportByIdentity index.
+// A copy of this shard is preferred over its replica, it is the newer one.
+func HolderLookup(local, global cache.Indexer) identity.Lookup {
+	return func(hash string) ([]identity.Holder, error) {
+		var holders []identity.Holder
+		seen := map[identity.HolderReference]bool{}
+		for _, indexer := range []cache.Indexer{local, global} {
+			exports, err := indexers.ByIndex[*apisv1alpha2.APIExport](indexer, indexers.APIExportByIdentity, hash)
+			if err != nil {
+				return nil, err
+			}
+			for _, export := range exports {
+				holder := NewHolder(export)
+				if seen[holder.Reference()] {
+					continue
+				}
+				seen[holder.Reference()] = true
+				holders = append(holders, holder)
+			}
+		}
+		return holders, nil
+	}
 }

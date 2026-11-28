@@ -78,11 +78,13 @@ import (
 	bootstrappolicy "github.com/kcp-dev/kcp/pkg/authorization/bootstrap"
 	"github.com/kcp-dev/kcp/pkg/contextmanager"
 	kcpfeatures "github.com/kcp-dev/kcp/pkg/features"
+	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/informer"
 	"github.com/kcp-dev/kcp/pkg/logging"
 	"github.com/kcp-dev/kcp/pkg/network"
 	"github.com/kcp-dev/kcp/pkg/objectcount"
+	"github.com/kcp-dev/kcp/pkg/reconciler/apis/apiexport"
 	"github.com/kcp-dev/kcp/pkg/reconciler/dynamicrestmapper"
 	"github.com/kcp-dev/kcp/pkg/reconciler/migration/logicalclustermigration"
 	"github.com/kcp-dev/kcp/pkg/server/aggregatingcrdversiondiscovery"
@@ -154,6 +156,11 @@ type ExtraConfig struct {
 	MigrationDumpHandler     *migrationdump.Handler
 	openAPIv3Controller      *openapiv3.Controller
 	openAPIv3ServiceCache    *openapiv3.ServiceCache
+
+	// IdentityResolver verifies the key event logs of identities from the
+	// holders of this shard and those replicated to the cache server.
+	// It is only consulted with the KeyEventIdentities feature gate.
+	IdentityResolver *identity.Resolver
 
 	// ObjectCountRegistry tracks the total object count per logical cluster on
 	// this shard, fed by a periodic etcd scan and admission-time deltas. It is
@@ -796,6 +803,18 @@ func NewConfig(ctx context.Context, opts kcpserveroptions.CompletedOptions) (*Co
 	_ = c.CacheKcpSharedInformerFactory.Apis().V1alpha2().APIExports().Informer().GetIndexer().AddIndexers(cache.Indexers{
 		indexers.APIExportByVirtualResourceFingerprint: indexers.IndexAPIExportByVirtualResourceFingerprint,
 	})
+
+	indexers.AddIfNotPresentOrDie(c.KcpSharedInformerFactory.Apis().V1alpha2().APIExports().Informer().GetIndexer(), cache.Indexers{
+		indexers.APIExportByIdentity: indexers.IndexAPIExportByIdentity,
+	})
+	indexers.AddIfNotPresentOrDie(c.CacheKcpSharedInformerFactory.Apis().V1alpha2().APIExports().Informer().GetIndexer(), cache.Indexers{
+		indexers.APIExportByIdentity: indexers.IndexAPIExportByIdentity,
+	})
+	c.IdentityResolver = identity.NewResolver(nil)
+	c.IdentityResolver.Register(apiexport.HolderLookup(
+		c.KcpSharedInformerFactory.Apis().V1alpha2().APIExports().Informer().GetIndexer(),
+		c.CacheKcpSharedInformerFactory.Apis().V1alpha2().APIExports().Informer().GetIndexer(),
+	))
 
 	apiBindingAwareCRDClusterLister := &apiBindingAwareCRDClusterLister{
 		kcpClusterClient:  c.KcpClusterClient,
