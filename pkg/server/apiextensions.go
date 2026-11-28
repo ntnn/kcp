@@ -42,8 +42,8 @@ import (
 	kcpclientset "github.com/kcp-dev/sdk/client/clientset/versioned/cluster"
 	apisv1alpha2listers "github.com/kcp-dev/sdk/client/listers/apis/v1alpha2"
 	tenancyv1alpha1listers "github.com/kcp-dev/sdk/client/listers/tenancy/v1alpha1"
+	"github.com/kcp-dev/sdk/identity"
 
-	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/pkg/identity/holders"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/logging"

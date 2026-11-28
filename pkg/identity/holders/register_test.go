@@ -33,8 +33,7 @@ import (
 	cachev1alpha1 "github.com/kcp-dev/sdk/apis/cache/v1alpha1"
 	kcpfake "github.com/kcp-dev/sdk/client/clientset/versioned/cluster/fake"
 	kcpinformers "github.com/kcp-dev/sdk/client/informers/externalversions"
-
-	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/sdk/identity"
 )
 
 const (

@@ -32,9 +32,9 @@ import (
 	"github.com/kcp-dev/sdk/apis/core"
 	corev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
+	"github.com/kcp-dev/sdk/identity"
 	kcptesting "github.com/kcp-dev/sdk/testing"
 
-	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/test/e2e/framework"
 )
 

@@ -26,8 +26,8 @@ import (
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
 	apisv1alpha2informers "github.com/kcp-dev/sdk/client/informers/externalversions/apis/v1alpha2"
 	cachev1alpha1informers "github.com/kcp-dev/sdk/client/informers/externalversions/cache/v1alpha1"
+	"github.com/kcp-dev/sdk/identity"
 
-	"github.com/kcp-dev/kcp/pkg/identity"
 	kcpmetrics "github.com/kcp-dev/kcp/pkg/server/metrics"
 )
 

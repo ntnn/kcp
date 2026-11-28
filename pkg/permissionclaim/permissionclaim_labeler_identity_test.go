@@ -28,8 +28,7 @@ import (
 	"github.com/kcp-dev/logicalcluster/v3"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	"github.com/kcp-dev/sdk/apis/apis/v1alpha2/permissionclaims"
-
-	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/sdk/identity"
 )
 
 // S1: the claims of an APIExport that may not serve its identity are not honoured.

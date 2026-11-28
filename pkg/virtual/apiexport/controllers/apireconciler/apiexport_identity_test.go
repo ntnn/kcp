@@ -26,10 +26,9 @@ import (
 
 	"github.com/kcp-dev/logicalcluster/v3"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
+	"github.com/kcp-dev/sdk/identity"
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/apidefinition"
 	dynamiccontext "github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/context"
-
-	"github.com/kcp-dev/kcp/pkg/identity"
 )
 
 // F5: the virtual workspace of an APIExport that may not serve its identity serves nothing.

@@ -25,10 +25,10 @@ import (
 
 	kcpkubernetesinformers "github.com/kcp-dev/client-go/informers"
 	kcpinformers "github.com/kcp-dev/sdk/client/informers/externalversions"
+	"github.com/kcp-dev/sdk/identity"
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/rootapiserver"
 
 	kcpfeatures "github.com/kcp-dev/kcp/pkg/features"
-	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/pkg/identity/holders"
 	adminoptions "github.com/kcp-dev/kcp/pkg/virtual/admin/options"
 	apiexportoptions "github.com/kcp-dev/kcp/pkg/virtual/apiexport/options"

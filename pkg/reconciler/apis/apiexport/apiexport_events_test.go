@@ -36,8 +36,8 @@ import (
 	kcpinformers "github.com/kcp-dev/sdk/client/informers/externalversions"
 	apisinformers "github.com/kcp-dev/sdk/client/informers/externalversions/apis/v1alpha1"
 	shardinformers "github.com/kcp-dev/sdk/client/informers/externalversions/core/v1alpha1"
+	"github.com/kcp-dev/sdk/identity"
 
-	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/pkg/informer"
 )
 
