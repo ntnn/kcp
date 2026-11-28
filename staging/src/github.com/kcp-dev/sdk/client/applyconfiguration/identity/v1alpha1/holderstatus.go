@@ -36,7 +36,7 @@ type HolderStatusApplyConfiguration struct {
 	// An identity with a fork is invalid until a recovery.
 	Fork []EventApplyConfiguration `json:"fork,omitempty"`
 	// sharedMemberProof shows that the holder has the shared member key
-	// of a legacy identity.
+	// of the identity: its secret is the secret of the identity or a copy of it.
 	SharedMemberProof *SharedMemberProofApplyConfiguration `json:"sharedMemberProof,omitempty"`
 	// successorKeyDigest is the digest of a key of the holder that no event
 	// committed to yet. A handover or a recovery commits to it.

@@ -171,30 +171,31 @@ func (run *pass) loadKeys(ctx context.Context) bool {
 	return true
 }
 
-// resolveHash finds the identity of the holder: the one it joins, the one of its
-// legacy key, the one it has, or a new one. The hash never changes once it is set.
+// resolveHash finds the identity of the holder: the one it joins, the one of its secret,
+// the one it has, or a new one. The hash never changes once it is set.
 func (run *pass) resolveHash(ctx context.Context) (bool, error) {
 	claimed := run.holder.IdentityHash()
-	inception := Log{}
+	inception, stored := run.keys.Inception()
 
 	switch {
 	case run.spec.Hash != "":
 		run.hash = run.spec.Hash
-	case len(run.keys.legacy) > 0:
+	case run.keys.Legacy():
 		run.hash = hexDigest(run.keys.legacy)
-	case claimed != "":
-		run.hash = claimed
-	default:
-		event, err := run.incept(ctx)
-		if err != nil {
-			return false, err
-		}
-		digest, err := Digest(event)
+	case stored:
+		digest, err := Digest(inception)
 		if err != nil {
 			return false, err
 		}
 		run.hash = digest
-		inception.Events = []Event{event}
+	case claimed != "":
+		run.hash = claimed
+	default:
+		digest, err := run.incept(ctx)
+		if err != nil {
+			return false, err
+		}
+		run.hash = digest
 	}
 
 	if claimed != "" && claimed != run.hash {
@@ -202,34 +203,60 @@ func (run *pass) resolveHash(ctx context.Context) (bool, error) {
 			"hash mismatch: identity hash %q must match status.identityHash %q", run.hash, claimed)
 		return false, nil
 	}
-	run.log = inception
 	return true, nil
 }
 
-// incept starts the log of a native identity. The inception key signs
-// the event and is never stored.
-func (run *pass) incept(ctx context.Context) (Event, error) {
-	next, err := run.spare(ctx, Log{})
+// incept starts the log of a native identity and returns its hash. The inception event,
+// the next key and the shared member key are stored in the secret in one update, so every
+// holder that references the secret starts the same log. The inception key signs the
+// event and is never stored.
+func (run *pass) incept(ctx context.Context) (string, error) {
+	next, err := run.addSpare(Log{})
 	if err != nil {
-		return Event{}, err
+		return "", err
+	}
+	sharedMember, err := AddSharedMemberKey(run.secret, run.opts.Random)
+	if err != nil {
+		return "", err
 	}
 	seed := make([]byte, ed25519.SeedSize)
 	if _, err := io.ReadFull(run.opts.Random, seed); err != nil {
-		return Event{}, fmt.Errorf("generating inception key: %w", err)
+		return "", fmt.Errorf("generating inception key: %w", err)
 	}
 	private := ed25519.NewKeyFromSeed(seed)
 
-	return Sign(Event{Inception: &Inception{
-		Version:        FormatVersion,
-		Algorithm:      AlgorithmEd25519SHA256,
-		PublicKey:      publicOf(private),
-		NextKeyDigests: []string{next},
-		Members:        run.desiredMembers(),
+	event, err := Sign(Event{Inception: &Inception{
+		Version:         FormatVersion,
+		Algorithm:       AlgorithmEd25519SHA256,
+		PublicKey:       publicOf(private),
+		NextKeyDigests:  []string{next},
+		Members:         run.desiredMembers(),
+		SharedMemberKey: sharedMember,
 	}}, private)
+	if err != nil {
+		return "", err
+	}
+	if err := SetInception(run.secret, event); err != nil {
+		return "", err
+	}
+	if err := run.updateSecret(ctx); err != nil {
+		return "", err
+	}
+	return Digest(event)
+}
+
+// ownsHash tells whether the secret of the holder is the origin of the hash:
+// the hash is the digest of its legacy key, or of the inception event it stores.
+func (run *pass) ownsHash(inception Event) bool {
+	if run.keys.Legacy() {
+		return hexDigest(run.keys.legacy) == run.hash
+	}
+	digest, err := Digest(inception)
+	return err == nil && digest == run.hash
 }
 
 // loadLog merges what the holder stores, what the other holders store, the inception
-// event of its legacy key and the sealed recoveries of its spec, and verifies the result.
+// event of its secret and the sealed recoveries of its spec, and verifies the result.
 func (run *pass) loadLog() (bool, error) {
 	resolution, err := run.opts.Resolver.Resolve(run.hash)
 	if err != nil {
@@ -238,16 +265,11 @@ func (run *pass) loadLog() (bool, error) {
 	run.resolution = resolution
 
 	logs := []Log{
-		run.log,
 		LogFromStatus(run.holder.Status()),
 		resolution.Log,
 		{Events: sealedIntake(run.hash, run.platform, EventsFromAPI(run.spec.Recovery))},
 	}
-	if len(run.keys.legacy) > 0 && hexDigest(run.keys.legacy) == run.hash {
-		inception, err := LegacyInception(run.keys.legacy)
-		if err != nil {
-			return false, err
-		}
+	if inception, stored := run.keys.Inception(); stored && run.ownsHash(inception) {
 		logs = append(logs, Log{Events: []Event{inception}})
 	}
 
@@ -330,24 +352,19 @@ func (run *pass) ensureSpare(ctx context.Context) error {
 	if published := run.publishedSpare(); published != "" && !committedBy(run.log.Events)[published] {
 		return nil
 	}
-	_, err := run.spare(ctx, run.log)
-	return err
+	if _, err := run.addSpare(run.log); err != nil {
+		return err
+	}
+	return run.updateSecret(ctx)
 }
 
-// spare returns the digest of a key no event of log committed to, generating one if needed.
-// A generated key is stored in the secret before its digest is used anywhere.
-func (run *pass) spare(ctx context.Context, log Log) (string, error) {
+// addSpare returns the digest of a key no event of log committed to. It generates one
+// into the secret if needed; the caller stores the secret before the digest is used anywhere.
+func (run *pass) addSpare(log Log) (string, error) {
 	if spare, found := run.keys.Spare(log); found {
 		return spare, nil
 	}
-	spare, err := AddKey(run.secret, run.opts.Random)
-	if err != nil {
-		return "", err
-	}
-	if err := run.updateSecret(ctx); err != nil {
-		return "", err
-	}
-	return spare, nil
+	return AddKey(run.secret, run.opts.Random)
 }
 
 func (run *pass) updateSecret(ctx context.Context) error {
@@ -409,7 +426,7 @@ func (run *pass) rotate() error {
 		Previous:        run.state.Head,
 		PublicKey:       publicOf(signer),
 		NextKeyDigests:  next,
-		Members:         run.desiredMembers(),
+		Members:         run.eventMembers(),
 		SharedMemberKey: sharedMemberKey,
 	}}, signer)
 	if err != nil {
@@ -427,35 +444,46 @@ func (run *pass) rotate() error {
 
 // wantsRotation tells whether a rotate event is due.
 func (run *pass) wantsRotation() bool {
+	// The annotation is the owner asking: any holder with a committed key may answer.
 	if run.holder.Meta().GetAnnotations()[identityv1alpha1.RotateAnnotation] == strconv.FormatInt(run.state.Sequence, 10) {
 		return true
 	}
-	// Without a committed key the holder has no authority and its spec does not count.
-	if _, authorised := run.keys.Committed(run.state.NextKeyDigests); !authorised {
+	if !run.writer() {
 		return false
 	}
 	if run.spec.RevokeSharedSecret && len(run.state.SharedMemberKey) > 0 {
 		return true
 	}
-	if run.wantsHandover() {
+	// More than one committed key is a handover to this holder:
+	// taking over drops the reserve key of the old holder.
+	if len(run.state.NextKeyDigests) > 1 {
 		return true
 	}
 	// An untouched legacy identity names no member, every holder of its secret has
 	// authority. Rotating without being asked would have all of them fork the log.
 	untouched := len(run.spec.Members) == 0 && len(run.state.Members) == 0
-	return !untouched && !slices.Equal(run.desiredMembers(), run.state.Members)
+	return !untouched && !slices.Equal(run.eventMembers(), run.state.Members)
 }
 
-// wantsHandover tells whether the holder has authority and the last event
-// does not commit to the key of the successor of its spec yet.
-func (run *pass) wantsHandover() bool {
-	if !run.known || !run.state.Valid() || !run.successorNamed() {
+// writer tells whether the holder acts on its spec without being asked: it has a key
+// the last event committed to and is the first member of that event, or the log names
+// no member yet. Holders that share one secret have the same keys; without this rule
+// each would rewrite the members of the other.
+func (run *pass) writer() bool {
+	if !run.known || !run.state.Valid() {
 		return false
 	}
 	if _, authorised := run.keys.Committed(run.state.NextKeyDigests); !authorised {
 		return false
 	}
-	return !slices.Contains(run.state.NextKeyDigests, run.spec.Successor.KeyDigest)
+	return len(run.state.Members) == 0 || run.state.Members[0] == run.reference
+}
+
+// wantsHandover tells whether the holder is about to write an event
+// that commits to the key of the successor of its spec.
+func (run *pass) wantsHandover() bool {
+	return run.writer() && run.successorNamed() &&
+		!slices.Contains(run.state.NextKeyDigests, run.spec.Successor.KeyDigest)
 }
 
 // successorNamed tells whether the spec names a successor that is also a member.
@@ -467,8 +495,8 @@ func (run *pass) successorNamed() bool {
 	return slices.Contains(run.desiredMembers(), ReferenceFromAPI(run.spec.Successor.Holder))
 }
 
-// desiredMembers returns the members an event of this holder names:
-// the holder first, then the members of its spec.
+// desiredMembers returns the members the spec of the holder asks for:
+// the holder itself, then the members of its spec.
 func (run *pass) desiredMembers() []HolderReference {
 	members := []HolderReference{run.reference}
 	for _, member := range run.spec.Members {
@@ -480,6 +508,23 @@ func (run *pass) desiredMembers() []HolderReference {
 	return members
 }
 
+// eventMembers returns the members an event of this holder names. The first member
+// is the holder that acts on its spec next: the successor in a handover, else the holder.
+func (run *pass) eventMembers() []HolderReference {
+	members := run.desiredMembers()
+	if !run.successorNamed() {
+		return members
+	}
+	successor := ReferenceFromAPI(run.spec.Successor.Holder)
+	ordered := []HolderReference{successor}
+	for _, member := range members {
+		if member != successor {
+			ordered = append(ordered, member)
+		}
+	}
+	return ordered
+}
+
 // store writes the hash, the log and what the holder publishes of its keys to its status.
 func (run *pass) store() {
 	status := &identityv1alpha1.HolderStatus{}
@@ -489,12 +534,19 @@ func (run *pass) store() {
 		status.SuccessorKeyDigest = run.publishedSpare()
 	}
 
-	// The hash in a status is what other holders are looked up by. A holder that joins
-	// by hash gets it once the log names it, so the hash in a status always came
-	// from the holder's own secret or from an event that names the holder.
-	joining := run.spec.Hash != "" && run.holder.IdentityHash() == ""
-	named := run.known && run.state.Valid() && run.state.Names(run.reference)
-	if joining && !named {
+	var proof *identityv1alpha1.SharedMemberProof
+	member := false
+	if run.known {
+		proof = run.sharedMemberProof()
+		member = run.state.Valid() && (run.state.Names(run.reference) || proof != nil)
+	}
+
+	// The hash in a status is what other holders are looked up by. It is written when
+	// the holder has the legacy key the hash is made of, or when the log makes the
+	// holder a member. Naming a hash in a spec or copying a public inception event
+	// into a secret gives a holder no claim on it.
+	legacy := run.keys.Legacy() && hexDigest(run.keys.legacy) == run.hash
+	if run.holder.IdentityHash() == "" && !legacy && !member {
 		run.holder.SetStatus(status)
 		return
 	}
@@ -503,24 +555,21 @@ func (run *pass) store() {
 	status.Fork = EventsToAPI(run.log.Fork)
 	if run.known {
 		status.LogStatus = identityv1alpha1.LogStatus(run.state.Kind)
-		status.SharedMemberProof = run.sharedMemberProof()
+		status.SharedMemberProof = proof
 	}
 
 	run.holder.SetIdentityHash(run.hash)
 	run.holder.SetStatus(status)
 }
 
-// sharedMemberProof proves membership of a holder that has the secret of a legacy identity
-// whose shared member key the log still carries.
+// sharedMemberProof proves membership of a holder whose secret has
+// the shared member key the log still carries.
 func (run *pass) sharedMemberProof() *identityv1alpha1.SharedMemberProof {
-	if len(run.keys.legacy) == 0 || len(run.state.SharedMemberKey) == 0 {
+	private, found := run.keys.SharedMember()
+	if !found || !slices.Equal(publicOf(private), run.state.SharedMemberKey) {
 		return nil
 	}
-	derived, err := DeriveLegacy(run.keys.legacy)
-	if err != nil || !slices.Equal(publicOf(derived.SharedMember), run.state.SharedMemberKey) {
-		return nil
-	}
-	proof, err := SignSharedMember(run.hash, run.reference, derived.SharedMember)
+	proof, err := SignSharedMember(run.hash, run.reference, private)
 	if err != nil {
 		return nil
 	}

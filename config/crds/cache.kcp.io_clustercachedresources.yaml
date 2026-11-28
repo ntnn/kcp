@@ -77,7 +77,7 @@ spec:
                   members:
                     description: |-
                       members are the other holders that serve the identity. The holder itself
-                      is always a member. Only the holder with authority over the identity
+                      is always a member. Only the first member of the last event of the log
                       changes the members, a change rotates the key.
                     items:
                       description: HolderReference names an object that holds an identity.
@@ -426,8 +426,9 @@ spec:
                     x-kubernetes-list-type: atomic
                   revokeSharedSecret:
                     description: |-
-                      revokeSharedSecret stops holders that only have a copy of the secret
-                      of a legacy identity from being members. It cannot be undone.
+                      revokeSharedSecret stops holders from being members that only reference
+                      or copy the secret of the identity and are not named in members.
+                      It cannot be undone.
                     type: boolean
                   secretRef:
                     description: secretRef is a reference to a secret that contains
@@ -1250,7 +1251,7 @@ spec:
                   sharedMemberProof:
                     description: |-
                       sharedMemberProof shows that the holder has the shared member key
-                      of a legacy identity.
+                      of the identity: its secret is the secret of the identity or a copy of it.
                     properties:
                       signature:
                         description: |-

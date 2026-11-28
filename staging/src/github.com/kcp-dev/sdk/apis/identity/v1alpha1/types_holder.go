@@ -95,7 +95,7 @@ type HolderSpec struct {
 	Hash string `json:"hash,omitempty"`
 
 	// members are the other holders that serve the identity. The holder itself
-	// is always a member. Only the holder with authority over the identity
+	// is always a member. Only the first member of the last event of the log
 	// changes the members, a change rotates the key.
 	//
 	// +optional
@@ -108,8 +108,9 @@ type HolderSpec struct {
 	// +optional
 	Successor *Successor `json:"successor,omitempty"`
 
-	// revokeSharedSecret stops holders that only have a copy of the secret
-	// of a legacy identity from being members. It cannot be undone.
+	// revokeSharedSecret stops holders from being members that only reference
+	// or copy the secret of the identity and are not named in members.
+	// It cannot be undone.
 	//
 	// +optional
 	RevokeSharedSecret bool `json:"revokeSharedSecret,omitempty"`
@@ -160,7 +161,7 @@ type HolderStatus struct {
 	Fork []Event `json:"fork,omitempty"`
 
 	// sharedMemberProof shows that the holder has the shared member key
-	// of a legacy identity.
+	// of the identity: its secret is the secret of the identity or a copy of it.
 	//
 	// +optional
 	SharedMemberProof *SharedMemberProof `json:"sharedMemberProof,omitempty"`

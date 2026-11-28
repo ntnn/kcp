@@ -1917,7 +1917,7 @@ func schema_sdk_apis_apis_v1alpha1_Identity(ref common.ReferenceCallback) common
 							},
 						},
 						SchemaProps: spec.SchemaProps{
-							Description: "members are the other holders that serve the identity. The holder itself is always a member. Only the holder with authority over the identity changes the members, a change rotates the key.",
+							Description: "members are the other holders that serve the identity. The holder itself is always a member. Only the first member of the last event of the log changes the members, a change rotates the key.",
 							Type:        []string{"array"},
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
@@ -1936,7 +1936,7 @@ func schema_sdk_apis_apis_v1alpha1_Identity(ref common.ReferenceCallback) common
 					},
 					"revokeSharedSecret": {
 						SchemaProps: spec.SchemaProps{
-							Description: "revokeSharedSecret stops holders that only have a copy of the secret of a legacy identity from being members. It cannot be undone.",
+							Description: "revokeSharedSecret stops holders from being members that only reference or copy the secret of the identity and are not named in members. It cannot be undone.",
 							Type:        []string{"boolean"},
 							Format:      "",
 						},
@@ -2923,7 +2923,7 @@ func schema_sdk_apis_apis_v1alpha2_Identity(ref common.ReferenceCallback) common
 							},
 						},
 						SchemaProps: spec.SchemaProps{
-							Description: "members are the other holders that serve the identity. The holder itself is always a member. Only the holder with authority over the identity changes the members, a change rotates the key.",
+							Description: "members are the other holders that serve the identity. The holder itself is always a member. Only the first member of the last event of the log changes the members, a change rotates the key.",
 							Type:        []string{"array"},
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
@@ -2942,7 +2942,7 @@ func schema_sdk_apis_apis_v1alpha2_Identity(ref common.ReferenceCallback) common
 					},
 					"revokeSharedSecret": {
 						SchemaProps: spec.SchemaProps{
-							Description: "revokeSharedSecret stops holders that only have a copy of the secret of a legacy identity from being members. It cannot be undone.",
+							Description: "revokeSharedSecret stops holders from being members that only reference or copy the secret of the identity and are not named in members. It cannot be undone.",
 							Type:        []string{"boolean"},
 							Format:      "",
 						},
@@ -3876,7 +3876,7 @@ func schema_sdk_apis_cache_v1alpha1_Identity(ref common.ReferenceCallback) commo
 							},
 						},
 						SchemaProps: spec.SchemaProps{
-							Description: "members are the other holders that serve the identity. The holder itself is always a member. Only the holder with authority over the identity changes the members, a change rotates the key.",
+							Description: "members are the other holders that serve the identity. The holder itself is always a member. Only the first member of the last event of the log changes the members, a change rotates the key.",
 							Type:        []string{"array"},
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
@@ -3895,7 +3895,7 @@ func schema_sdk_apis_cache_v1alpha1_Identity(ref common.ReferenceCallback) commo
 					},
 					"revokeSharedSecret": {
 						SchemaProps: spec.SchemaProps{
-							Description: "revokeSharedSecret stops holders that only have a copy of the secret of a legacy identity from being members. It cannot be undone.",
+							Description: "revokeSharedSecret stops holders from being members that only reference or copy the secret of the identity and are not named in members. It cannot be undone.",
 							Type:        []string{"boolean"},
 							Format:      "",
 						},
@@ -4708,7 +4708,7 @@ func schema_sdk_apis_identity_v1alpha1_HolderSpec(ref common.ReferenceCallback) 
 							},
 						},
 						SchemaProps: spec.SchemaProps{
-							Description: "members are the other holders that serve the identity. The holder itself is always a member. Only the holder with authority over the identity changes the members, a change rotates the key.",
+							Description: "members are the other holders that serve the identity. The holder itself is always a member. Only the first member of the last event of the log changes the members, a change rotates the key.",
 							Type:        []string{"array"},
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
@@ -4727,7 +4727,7 @@ func schema_sdk_apis_identity_v1alpha1_HolderSpec(ref common.ReferenceCallback) 
 					},
 					"revokeSharedSecret": {
 						SchemaProps: spec.SchemaProps{
-							Description: "revokeSharedSecret stops holders that only have a copy of the secret of a legacy identity from being members. It cannot be undone.",
+							Description: "revokeSharedSecret stops holders from being members that only reference or copy the secret of the identity and are not named in members. It cannot be undone.",
 							Type:        []string{"boolean"},
 							Format:      "",
 						},
@@ -4803,7 +4803,7 @@ func schema_sdk_apis_identity_v1alpha1_HolderStatus(ref common.ReferenceCallback
 					},
 					"sharedMemberProof": {
 						SchemaProps: spec.SchemaProps{
-							Description: "sharedMemberProof shows that the holder has the shared member key of a legacy identity.",
+							Description: "sharedMemberProof shows that the holder has the shared member key of the identity: its secret is the secret of the identity or a copy of it.",
 							Ref:         ref(identityv1alpha1.SharedMemberProof{}.OpenAPIModelName()),
 						},
 					},

@@ -58,6 +58,18 @@ func GenerateIdentitySecret(ctx context.Context, namespace, name string) (*corev
 	}, nil
 }
 
+// NewSecret returns the empty secret of a holder of a native identity.
+// The reconciler adds the keys the log of the identity commits to.
+func NewSecret(namespace, name string) *corev1.Secret {
+	return &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace:   namespace,
+			Name:        name,
+			Annotations: map[string]string{},
+		},
+	}
+}
+
 // IdentityHash computes a SHA-256 hash of the identity key stored in the given Secret.
 //
 // The identity key is expected to be present in secret.Data under

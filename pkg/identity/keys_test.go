@@ -291,3 +291,93 @@ func TestDropKeys(t *testing.T) {
 	assert.True(t, found)
 	assert.Contains(t, secret.Data, apisv1alpha1.SecretKeyAPIExportIdentity, "the legacy key is never dropped")
 }
+
+func TestReadKeys_native(t *testing.T) {
+	t.Parallel()
+
+	inception := newInception(t, 1, []byte{2}, nil)
+	secret := secretWith(2)
+	require.NoError(t, SetInception(secret, inception))
+	shared, err := AddSharedMemberKey(secret, bytes.NewReader(bytes.Repeat([]byte{50}, ed25519.SeedSize)))
+	require.NoError(t, err)
+	expectedShared, expectedPrivate := testKey(50)
+	assert.Equal(t, expectedShared, shared)
+
+	keys, err := ReadKeys(secret)
+	require.NoError(t, err)
+	assert.False(t, keys.Legacy())
+
+	stored, found := keys.Inception()
+	require.True(t, found)
+	assert.Equal(t, digestOf(t, inception), digestOf(t, stored), "the inception event survives the secret")
+	_, err = Verify(digestOf(t, inception), Log{Events: []Event{stored}}, Platform{})
+	require.NoError(t, err)
+
+	private, found := keys.SharedMember()
+	require.True(t, found)
+	assert.Equal(t, expectedPrivate, private)
+
+	t.Run("a secret without either has neither", func(t *testing.T) {
+		t.Parallel()
+		keys, err := ReadKeys(secretWith(2))
+		require.NoError(t, err)
+		_, found := keys.Inception()
+		assert.False(t, found)
+		_, found = keys.SharedMember()
+		assert.False(t, found)
+	})
+
+	t.Run("a legacy key derives both", func(t *testing.T) {
+		t.Parallel()
+		keys, err := ReadKeys(&corev1.Secret{Data: map[string][]byte{
+			apisv1alpha1.SecretKeyAPIExportIdentity: []byte("legacy key"),
+		}})
+		require.NoError(t, err)
+		assert.True(t, keys.Legacy())
+
+		derivedInception, err := LegacyInception([]byte("legacy key"))
+		require.NoError(t, err)
+		stored, found := keys.Inception()
+		require.True(t, found)
+		assert.Equal(t, derivedInception, stored)
+
+		derived, err := DeriveLegacy([]byte("legacy key"))
+		require.NoError(t, err)
+		private, found := keys.SharedMember()
+		require.True(t, found)
+		assert.Equal(t, derived.SharedMember, private)
+	})
+
+	malformed := map[string]*corev1.Secret{
+		"inception that is no JSON":         {Data: map[string][]byte{SecretInception: []byte("{")}},
+		"event that is no inception":        {Data: map[string][]byte{SecretInception: []byte(`{"recovery":{}}`)}},
+		"shared member key that is no seed": {Data: map[string][]byte{SecretSharedMember: []byte("zz")}},
+	}
+	for title, secret := range malformed {
+		t.Run(title, func(t *testing.T) {
+			t.Parallel()
+			_, err := ReadKeys(secret)
+			require.ErrorIs(t, err, ErrMalformedKey)
+		})
+	}
+}
+
+func TestSetInception(t *testing.T) {
+	t.Parallel()
+
+	chain := newChain(t, 1)
+	require.ErrorIs(t, SetInception(&corev1.Secret{}, chain[1]), ErrMalformedEvent, "only an inception event starts a log")
+
+	secret := &corev1.Secret{}
+	require.NoError(t, SetInception(secret, chain[0]))
+	assert.Contains(t, secret.Data, SecretInception)
+}
+
+func TestAddSharedMemberKey(t *testing.T) {
+	t.Parallel()
+
+	secret := &corev1.Secret{}
+	_, err := AddSharedMemberKey(secret, bytes.NewReader([]byte{1, 2, 3}))
+	require.Error(t, err, "a short read of randomness generates no key")
+	assert.Empty(t, secret.Data)
+}

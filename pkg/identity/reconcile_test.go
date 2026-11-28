@@ -54,9 +54,11 @@ func (reader *countingReader) Read(buffer []byte) (int, error) {
 
 // world is a set of holders with their secrets, one reconciler and one resolver over them.
 type world struct {
-	t          *testing.T
-	holders    []testHolder
-	secrets    map[string]*corev1.Secret
+	t       *testing.T
+	holders []testHolder
+	secrets map[string]*corev1.Secret
+	// alias maps the secret of a holder to the secret of another holder it references.
+	alias      map[string]string
 	platform   Platform
 	reconciler *Reconciler
 	// failUpdate makes storing a secret fail.
@@ -68,6 +70,7 @@ func newWorld(t *testing.T) *world {
 	w := &world{
 		t:       t,
 		secrets: map[string]*corev1.Secret{},
+		alias:   map[string]string{},
 	}
 	resolver := NewResolver(func() Platform { return w.platform })
 	resolver.Register(func(hash string) ([]Holder, error) {
@@ -83,7 +86,7 @@ func newWorld(t *testing.T) *world {
 	var err error
 	w.reconciler, err = NewReconciler(ReconcilerOptions{
 		GetSecret: func(_ context.Context, cluster logicalcluster.Name, _, name string) (*corev1.Secret, error) {
-			secret, found := w.secrets[cluster.String()+"/"+name]
+			secret, found := w.secrets[w.secretKey(cluster.String(), name)]
 			if !found {
 				return nil, apierrors.NewNotFound(schema.GroupResource{Resource: "secrets"}, name)
 			}
@@ -93,7 +96,7 @@ func newWorld(t *testing.T) *world {
 			if w.failUpdate != nil {
 				return w.failUpdate
 			}
-			w.secrets[cluster.String()+"/"+secret.Name] = secret.DeepCopy()
+			w.secrets[w.secretKey(cluster.String(), secret.Name)] = secret.DeepCopy()
 			return nil
 		},
 		Resolver: resolver,
@@ -125,6 +128,25 @@ func (w *world) add(name, legacyKey string) testHolder {
 	return holder
 }
 
+// secretKey returns the key of the secret a holder in cluster references by name.
+func (w *world) secretKey(cluster, name string) string {
+	key := cluster + "/" + name
+	if target, aliased := w.alias[key]; aliased {
+		return target
+	}
+	return key
+}
+
+// addSharing creates a holder that references the secret of another holder,
+// the way two holders in one workspace share an identity.
+func (w *world) addSharing(name string, other testHolder) testHolder {
+	holder := w.add(name, "")
+	key := holder.Reference().Cluster + "/" + name
+	delete(w.secrets, key)
+	w.alias[key] = other.Reference().Cluster + "/" + other.export.Name
+	return holder
+}
+
 // reconcile runs one pass and stores the result the way the API server would:
 // the holder gets a new resource version.
 func (w *world) reconcile(holder testHolder) {
@@ -146,7 +168,7 @@ func (w *world) settle(holders ...testHolder) {
 }
 
 func (w *world) secret(holder testHolder) *corev1.Secret {
-	return w.secrets[holder.Reference().Cluster+"/"+holder.export.Name]
+	return w.secrets[w.secretKey(holder.Reference().Cluster, holder.export.Name)]
 }
 
 // keyCount returns the number of private keys in the secret of holder.
@@ -248,7 +270,9 @@ func TestReconciler_Reconcile_native(t *testing.T) {
 	assert.True(t, isTrue(a, identityv1alpha1.LogVerified))
 	assert.True(t, isTrue(a, identityv1alpha1.LogHasCapacity))
 	assert.True(t, isTrue(a, identityv1alpha1.KeyAvailable))
-	assert.Nil(t, a.Status().SharedMemberProof)
+	assert.NotEmpty(t, state.SharedMemberKey, "a holder that references the same secret serves without being named")
+	assert.Contains(t, w.secret(a).Data, SecretInception)
+	assert.Contains(t, w.secret(a).Data, SecretSharedMember)
 
 	keys, err := ReadKeys(w.secret(a))
 	require.NoError(t, err)
@@ -607,7 +631,8 @@ func TestReconciler_Reconcile_handover(t *testing.T) {
 	assert.Contains(t, handover.NextKeyDigests, successorKey, "the event commits to the digest of the spec")
 	assert.NotContains(t, handover.NextKeyDigests, keyDigests(66)[0])
 	assert.Len(t, handover.NextKeyDigests, 2, "the old holder keeps a reserve key")
-	assert.Equal(t, []HolderReference{holderRef("a"), holderRef("b")}, handover.Members)
+	assert.Equal(t, []HolderReference{holderRef("b"), holderRef("a")}, handover.Members,
+		"the successor is the first member: it acts on its spec next")
 	b.export.Status.Identity.SuccessorKeyDigest = successorKey
 
 	// Deletion of the old holder is held until the successor stores the event.
@@ -662,10 +687,14 @@ func TestReconciler_Reconcile_handoverAbandoned(t *testing.T) {
 	require.Equal(t, int64(2), w.state(a).Sequence)
 	require.Contains(t, a.export.Finalizers, identityv1alpha1.HandoverFinalizer)
 
-	// The successor is deleted before it rotates.
+	// The successor is deleted before it rotates. The old holder is not the first
+	// member any more, so its owner has to ask for the rotation.
 	w.holders = w.holders[:1]
 	a.export.Spec.Identity.Successor = nil
 	a.export.Spec.Identity.Members = nil
+	w.settle(a)
+	require.Equal(t, int64(2), w.state(a).Sequence, "the old holder does not take authority back on its own")
+	w.requestRotation(a)
 	w.settle(a)
 
 	state := w.state(a)
@@ -890,4 +919,85 @@ func TestReconciler_Reconcile_secretUpdateFails(t *testing.T) {
 	assert.Empty(t, a.IdentityHash())
 	assert.Nil(t, a.Status())
 	assert.Equal(t, 0, w.keyCount(a))
+}
+
+// Holders that reference one secret share one identity, as they do without logs.
+func TestReconciler_Reconcile_sharedSecret(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	a := w.add("a", "")
+	w.settle(a)
+	hash := a.IdentityHash()
+
+	b := w.addSharing("b", a)
+	b.export.Spec.Identity.Members = []identityv1alpha1.HolderReference{apiRef("attacker")}
+	w.settle(a, b)
+
+	require.Equal(t, hash, b.IdentityHash(), "the second holder starts the log of the secret, not one of its own")
+	assert.True(t, isTrue(b, apisv1alpha2.APIExportIdentityValid))
+	assert.NotNil(t, b.Status().SharedMemberProof, "it serves by the shared member key, the log does not name it")
+	assert.Equal(t, []HolderReference{holderRef("a")}, w.state(b).Members)
+	assert.Len(t, a.Status().Log, 1,
+		"only the first member acts on its spec: holders with the same keys do not rewrite each other's members")
+	assert.Equal(t, a.Status().Log, b.Status().Log)
+
+	// The owner asks the second holder to rotate. It has the keys, so it can.
+	w.requestRotation(b)
+	w.settle(a, b)
+	state := w.state(a)
+	assert.Equal(t, int64(1), state.Sequence)
+	assert.Equal(t, []HolderReference{holderRef("b"), holderRef("attacker")}, state.Members)
+	assert.True(t, isTrue(a, apisv1alpha2.APIExportIdentityValid), "the first holder keeps serving by the shared member key")
+	assert.Len(t, a.Status().Log, 2, "the holder that is no longer first does not rotate back")
+
+	// Revoking the shared secret leaves the named members only.
+	b.export.Spec.Identity.Members = nil
+	b.export.Spec.Identity.RevokeSharedSecret = true
+	w.settle(a, b)
+	assert.Empty(t, w.state(b).SharedMemberKey)
+	assert.True(t, isTrue(b, apisv1alpha2.APIExportIdentityValid))
+	assert.Equal(t, identityv1alpha1.NotMemberReason, reasonOf(a, apisv1alpha2.APIExportIdentityValid))
+	assert.Equal(t, hash, a.IdentityHash())
+}
+
+// S2: the inception event is public. Putting it into a secret without the keys gives no claim.
+func TestReconciler_Reconcile_copiedInception(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	victim := w.add("a", "")
+	w.settle(victim)
+
+	attacker := w.add("attacker", "")
+	require.NoError(t, SetInception(w.secret(attacker), LogFromStatus(victim.Status()).Events[0]))
+	w.settle(attacker, victim)
+
+	assert.Empty(t, attacker.IdentityHash(), "the hash is not written to the status of a holder that is no member")
+	assert.Empty(t, attacker.Status().Log)
+	assert.Nil(t, attacker.Status().SharedMemberProof)
+	assert.Equal(t, identityv1alpha1.NotMemberReason, reasonOf(attacker, apisv1alpha2.APIExportIdentityValid))
+	assert.True(t, isTrue(victim, apisv1alpha2.APIExportIdentityValid))
+
+	attacker.export.Annotations[identityv1alpha1.RotateAnnotation] = "0"
+	w.settle(attacker, victim)
+	assert.Len(t, victim.Status().Log, 1, "without the next key nothing is rotated")
+}
+
+// The inception event is in the secret before the status: a pass that fails
+// to store the status starts the same identity again, not another one.
+func TestReconciler_Reconcile_inceptionRepeats(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld(t)
+	a := w.add("a", "")
+	w.reconcile(a)
+	hash := a.IdentityHash()
+	require.NotEmpty(t, hash)
+
+	// The status write is lost.
+	a.export.Status = apisv1alpha2.APIExportStatus{}
+	w.settle(a)
+	assert.Equal(t, hash, a.IdentityHash())
+	assert.Len(t, a.Status().Log, 1)
 }

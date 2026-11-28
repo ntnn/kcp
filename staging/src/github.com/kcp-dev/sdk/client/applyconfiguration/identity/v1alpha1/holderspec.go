@@ -29,13 +29,14 @@ type HolderSpecApplyConfiguration struct {
 	// The holder serves the identity once the log of the identity names it as member.
 	Hash *string `json:"hash,omitempty"`
 	// members are the other holders that serve the identity. The holder itself
-	// is always a member. Only the holder with authority over the identity
+	// is always a member. Only the first member of the last event of the log
 	// changes the members, a change rotates the key.
 	Members []HolderReferenceApplyConfiguration `json:"members,omitempty"`
 	// successor hands the authority over the identity to another holder.
 	Successor *SuccessorApplyConfiguration `json:"successor,omitempty"`
-	// revokeSharedSecret stops holders that only have a copy of the secret
-	// of a legacy identity from being members. It cannot be undone.
+	// revokeSharedSecret stops holders from being members that only reference
+	// or copy the secret of the identity and are not named in members.
+	// It cannot be undone.
 	RevokeSharedSecret *bool `json:"revokeSharedSecret,omitempty"`
 	// recovery holds events to take into the log of the identity,
 	// most of all a recovery event the platform log seals.
