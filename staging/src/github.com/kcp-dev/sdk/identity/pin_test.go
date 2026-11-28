@@ -26,14 +26,13 @@ import (
 func TestExtends(t *testing.T) {
 	t.Parallel()
 
-	scenario := newMergeScenario(t, false, func(s mergeScenario) []Seal {
-		return []Seal{
-			recoverySeal(t, s.hash, s.recoveryA),
-			recoverySeal(t, s.hash, s.recoveryB),
-		}
-	})
-	stateOf := func(log Log) State {
-		state, err := Verify(scenario.hash, log, scenario.platform)
+	scenario := newMergeScenario(t, false, nil)
+	sealA := recoverySeal(t, scenario.hash, scenario.recoveryA)
+	sealB := recoverySeal(t, scenario.hash, scenario.recoveryB)
+	// The platform log grows: first no seal, then the seal of recovery A, then that of B.
+	// A log is verified against the platform log of the shard that looks at it.
+	stateOf := func(log Log, seals ...Seal) State {
+		state, err := Verify(scenario.hash, log, newPlatform(t, seals...))
 		require.NoError(t, err)
 		return state
 	}
@@ -49,83 +48,84 @@ func TestExtends(t *testing.T) {
 
 	cases := map[string]struct {
 		pin      Pin
-		log      Log
+		state    State
 		expected bool
 	}{
 		"the pinned log": {
 			pin:      PinOf(stateOf(honest)),
-			log:      honest,
+			state:    stateOf(honest),
 			expected: true,
 		},
 		"a log that extends the pin": {
 			pin:      PinOf(stateOf(Log{Events: honest.Events[:2]})),
-			log:      honest,
+			state:    stateOf(honest),
 			expected: true,
 		},
 		// S11
 		"a shorter log": {
-			pin: PinOf(stateOf(honest)),
-			log: Log{Events: honest.Events[:2]},
+			pin:   PinOf(stateOf(honest)),
+			state: stateOf(Log{Events: honest.Events[:2]}),
 		},
 		"a divergent log": {
-			pin: PinOf(stateOf(honest)),
-			log: stolen,
+			pin:   PinOf(stateOf(honest)),
+			state: stateOf(stolen),
 		},
 		"a divergent log that is longer": {
-			pin: PinOf(stateOf(Log{Events: honest.Events[:3]})),
-			log: stolen,
+			pin:   PinOf(stateOf(Log{Events: honest.Events[:3]})),
+			state: stateOf(stolen),
 		},
 		"a pin with the digest of another position": {
 			pin: Pin{
 				Sequence: 1,
 				Digest:   digestOf(t, scenario.rotate2),
 			},
-			log: honest,
+			state: stateOf(honest),
 		},
 		"a pin with a negative position": {
 			pin: Pin{
 				Sequence: -1,
 				Digest:   digestOf(t, scenario.inception),
 			},
-			log: honest,
+			state: stateOf(honest),
 		},
 		"the zero pin": {
-			log: honest,
+			state: stateOf(honest),
 		},
 		"a pin on a branch a recovery sealed later superseded": {
 			pin:      PinOf(stateOf(stolen)),
-			log:      recoveredA,
+			state:    stateOf(recoveredA, sealA),
 			expected: true,
 		},
 		"a pin on a recovery a recovery sealed later superseded": {
-			pin:      PinOf(stateOf(recoveredA)),
-			log:      recoveredB,
+			pin:      PinOf(stateOf(recoveredA, sealA)),
+			state:    stateOf(recoveredB, sealA, sealB),
 			expected: true,
 		},
 		"a pin below a recovery stays on the chain": {
 			pin:      PinOf(stateOf(Log{Events: honest.Events[:2]})),
-			log:      recoveredA,
+			state:    stateOf(recoveredA, sealA),
 			expected: true,
 		},
-		// S15
+		// S15, A8: a shard with an older platform log file still verifies the older
+		// recovery. A binding that accepted the newer one does not go back.
 		"an older recovery replayed after a newer one": {
-			pin: PinOf(stateOf(recoveredB)),
-			log: recoveredA,
+			pin:   PinOf(stateOf(recoveredB, sealA, sealB)),
+			state: stateOf(recoveredA, sealA),
 		},
 		"a branch without the recovery the pin accepted": {
-			pin: PinOf(stateOf(recoveredA)),
-			log: stolen,
+			pin:   PinOf(stateOf(recoveredA, sealA)),
+			state: stateOf(stolen),
 		},
 		"a forked log": {
-			pin: PinOf(stateOf(Log{Events: honest.Events[:2]})),
-			log: forked,
+			pin:   PinOf(stateOf(Log{Events: honest.Events[:2]})),
+			state: stateOf(forked),
 		},
 	}
 
 	for title, cas := range cases {
 		t.Run(title, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, cas.expected, Extends(cas.pin, stateOf(cas.log)))
+			assert.Equal(t, cas.expected, Extends(cas.pin, cas.state))
 		})
 	}
 }

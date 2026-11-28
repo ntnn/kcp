@@ -161,6 +161,10 @@ type ExtraConfig struct {
 	// holders of this shard and those replicated to the cache server.
 	// It is only consulted with the KeyEventIdentities feature gate.
 	IdentityResolver *identity.Resolver
+	// IdentityPlatformLog is the platform log of identities this shard uses:
+	// the seals of recoveries and certifications. It is nil without the
+	// KeyEventIdentities feature gate.
+	IdentityPlatformLog *identity.PlatformFile
 
 	// ObjectCountRegistry tracks the total object count per logical cluster on
 	// this shard, fed by a periodic etcd scan and admission-time deltas. It is
@@ -810,7 +814,14 @@ func NewConfig(ctx context.Context, opts kcpserveroptions.CompletedOptions) (*Co
 	indexers.AddIfNotPresentOrDie(c.CacheKcpSharedInformerFactory.Apis().V1alpha2().APIExports().Informer().GetIndexer(), cache.Indexers{
 		indexers.APIExportByIdentity: indexers.IndexAPIExportByIdentity,
 	})
-	c.IdentityResolver = identity.NewResolver(nil)
+	// The platform log is only looked at with the gate; without it the file is not read.
+	if kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.KeyEventIdentities) {
+		c.IdentityPlatformLog, err = identity.NewPlatformFile(opts.Extra.IdentityPlatformLogFile)
+		if err != nil {
+			return nil, err
+		}
+	}
+	c.IdentityResolver = identity.NewResolver(c.IdentityPlatformLog.Platform)
 	c.IdentityResolver.Register(holder.APIExports(
 		c.KcpSharedInformerFactory.Apis().V1alpha2().APIExports().Informer().GetIndexer(),
 		c.CacheKcpSharedInformerFactory.Apis().V1alpha2().APIExports().Informer().GetIndexer(),
@@ -964,6 +975,7 @@ func NewConfig(ctx context.Context, opts kcpserveroptions.CompletedOptions) (*Co
 			c.KubeSharedInformerFactory,
 			c.KcpSharedInformerFactory,
 			c.CacheKcpSharedInformerFactory,
+			c.IdentityPlatformLog,
 		)
 		if err != nil {
 			return nil, err

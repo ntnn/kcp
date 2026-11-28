@@ -356,6 +356,23 @@ func TestVerify_recovery(t *testing.T) {
 		require.ErrorIs(t, err, ErrNotSealed)
 	})
 
+	// S15: the platform log orders recoveries. A log that stops before the one sealed
+	// last is a replay of the state that recovery replaced.
+	t.Run("a log from before the recovery sealed last is refused", func(t *testing.T) {
+		t.Parallel()
+		newer := newRecovery(t, recovery, []byte{8}, nil)
+		platform := newPlatform(t, recoverySeal(t, hash, recovery), recoverySeal(t, hash, newer))
+
+		_, err := Verify(hash, log, platform)
+		require.ErrorIs(t, err, ErrRecoveryMissing, "a log with the older recovery only")
+		_, err = Verify(hash, Log{Events: []Event{inception, rotate}}, platform)
+		require.ErrorIs(t, err, ErrRecoveryMissing, "a log without any recovery")
+
+		state, err := Verify(hash, Log{Events: []Event{inception, rotate, recovery, newer}}, platform)
+		require.NoError(t, err)
+		assert.Equal(t, int64(2), state.RecoverySeal)
+	})
+
 	t.Run("a certification seal does not authorise a recovery", func(t *testing.T) {
 		t.Parallel()
 		seal := recoverySeal(t, hash, recovery)

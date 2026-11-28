@@ -73,6 +73,26 @@ const ShardReasonCordoned = "Cordoned"
 // same prefix, followed by "; " and what is wrong.
 const ShardResourceLimitsApplied v1alpha1.ConditionType = "ResourceLimitsApplied"
 
+// ShardIdentityPlatformLogConsistent tells whether the platform log of identities
+// the shard uses agrees with the ones the other shards publish: each is a prefix
+// of the other. It is False while the shard refuses its platform log file, while
+// that file holds a fork, or while the log of another shard has another event at
+// a position the shard has too.
+const ShardIdentityPlatformLogConsistent v1alpha1.ConditionType = "IdentityPlatformLogConsistent"
+
+const (
+	// ShardIdentityPlatformLogDivergedReason is the reason of a false
+	// IdentityPlatformLogConsistent condition when another shard uses another platform log.
+	ShardIdentityPlatformLogDivergedReason = "PlatformLogDiverged"
+	// ShardIdentityPlatformLogForkedReason is the reason of a false
+	// IdentityPlatformLogConsistent condition when the platform log file holds competing events.
+	ShardIdentityPlatformLogForkedReason = "PlatformLogForked"
+	// ShardIdentityPlatformLogRefusedReason is the reason of a false
+	// IdentityPlatformLogConsistent condition when the shard does not take its
+	// platform log file into use.
+	ShardIdentityPlatformLogRefusedReason = "PlatformLogFileRefused"
+)
+
 // ShardReasonInvalidResourceLimits is the reason for
 // ShardResourceLimitsApplied=False when a configured limit does not take effect
 // as written, e.g. a negative value or a soft limit that is not below the hard
@@ -206,6 +226,35 @@ type ShardStatus struct {
 	// Current processing state of the Shard.
 	// +optional
 	Conditions v1alpha1.Conditions `json:"conditions,omitempty"`
+
+	// identityPlatformLog is the head of the platform log of identities the shard
+	// uses. It is published with the KeyEventIdentities feature gate so that
+	// shards can tell when their platform log files diverge.
+	//
+	// +optional
+	IdentityPlatformLog *IdentityPlatformLogStatus `json:"identityPlatformLog,omitempty"`
+}
+
+// IdentityPlatformLogStatus is the head of the platform log of identities a shard uses.
+// The platform log files of all shards must be prefixes of one another.
+type IdentityPlatformLogStatus struct {
+	// sequence is the position of the last event of the platform log the shard applies.
+	//
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	Sequence int64 `json:"sequence"`
+
+	// digest is the digest of that event.
+	//
+	// +required
+	// +kubebuilder:validation:Pattern=`^[a-f0-9]{64}$`
+	Digest string `json:"digest"`
+
+	// forked tells that the platform log file of the shard holds competing events
+	// after that event. Nothing sealed at or after a fork is applied.
+	//
+	// +optional
+	Forked bool `json:"forked,omitempty"`
 }
 
 // ShardList is a list of shard instances

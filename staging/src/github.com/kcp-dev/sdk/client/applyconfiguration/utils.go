@@ -202,6 +202,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &applyconfigurationcorev1alpha1.EndpointApplyConfiguration{}
 	case corev1alpha1.SchemeGroupVersion.WithKind("EndpointSelector"):
 		return &applyconfigurationcorev1alpha1.EndpointSelectorApplyConfiguration{}
+	case corev1alpha1.SchemeGroupVersion.WithKind("IdentityPlatformLogStatus"):
+		return &applyconfigurationcorev1alpha1.IdentityPlatformLogStatusApplyConfiguration{}
 	case corev1alpha1.SchemeGroupVersion.WithKind("LogicalCluster"):
 		return &applyconfigurationcorev1alpha1.LogicalClusterApplyConfiguration{}
 	case corev1alpha1.SchemeGroupVersion.WithKind("LogicalClusterOwner"):

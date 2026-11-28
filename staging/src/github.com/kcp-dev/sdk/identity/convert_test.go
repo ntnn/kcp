@@ -39,14 +39,13 @@ func TestLogFromStatus(t *testing.T) {
 		body.Members = []HolderReference{holderRef("a"), holderRef("b")}
 	})
 	recovery := newRecovery(t, rotate, []byte{5}, nil)
-	competing := newRecovery(t, rotate, []byte{6}, nil)
-	platform := newPlatform(t,
-		recoverySeal(t, legacyHash, recovery),
-		recoverySeal(t, legacyHash, competing),
-	)
+	platform := newPlatform(t, recoverySeal(t, legacyHash, recovery))
 	log := Log{
-		Events: []Event{inception, rotate},
-		Fork:   []Event{recovery, competing},
+		Events: []Event{inception, rotate, recovery},
+		Fork: []Event{
+			newRotate(t, recovery, 5, []byte{6}, nil),
+			newRotate(t, recovery, 5, []byte{7}, nil),
+		},
 	}
 
 	status := &identityv1alpha1.HolderStatus{
@@ -59,7 +58,7 @@ func TestLogFromStatus(t *testing.T) {
 	require.NoError(t, json.Unmarshal(encoded, stored))
 
 	restored := LogFromStatus(stored)
-	require.Len(t, restored.Events, 2)
+	require.Len(t, restored.Events, 3)
 	require.Len(t, restored.Fork, 2)
 	for position, event := range restored.Events {
 		assert.Equal(t, digestOf(t, log.Events[position]), digestOf(t, event), "the digest of event %d survives the status", position)
@@ -67,7 +66,8 @@ func TestLogFromStatus(t *testing.T) {
 
 	state, err := Verify(legacyHash, restored, platform)
 	require.NoError(t, err)
-	assert.Equal(t, int64(1), state.Sequence)
+	assert.Equal(t, int64(2), state.Sequence)
+	assert.Equal(t, int64(1), state.RecoverySeal)
 	assert.Len(t, state.Fork, 2)
 
 	assert.Equal(t, Log{}, LogFromStatus(nil))

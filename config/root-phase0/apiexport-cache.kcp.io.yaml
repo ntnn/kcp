@@ -6,7 +6,7 @@ spec:
   resources:
   - group: cache.kcp.io
     name: clustercachedresourceendpointslices
-    schema: v260804-b35f3bb61.clustercachedresourceendpointslices.cache.kcp.io
+    schema: v261128-97f942472.clustercachedresourceendpointslices.cache.kcp.io
     storage:
       crd: {}
   - group: cache.kcp.io

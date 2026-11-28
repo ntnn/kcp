@@ -343,6 +343,14 @@ func (s *Server) installControllers(ctx context.Context, controllerConfig *rest.
 		}
 	}
 
+	// Not behind the controller flags: without the platform log file being read
+	// the shard would serve identities against a platform log that never changes.
+	if kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.KeyEventIdentities) {
+		if err := s.installIdentityPlatformLogControllers(ctx, controllerConfig); err != nil {
+			return err
+		}
+	}
+
 	if s.Options.Controllers.EnableAll || enabled.Has("apisreplicateclusterrole") {
 		if err := s.installApisReplicateClusterRoleControllers(ctx, controllerConfig); err != nil {
 			return err

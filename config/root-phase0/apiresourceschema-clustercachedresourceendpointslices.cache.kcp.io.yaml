@@ -1,7 +1,7 @@
 apiVersion: apis.kcp.io/v1alpha1
 kind: APIResourceSchema
 metadata:
-  name: v260804-b35f3bb61.clustercachedresourceendpointslices.cache.kcp.io
+  name: v261128-97f942472.clustercachedresourceendpointslices.cache.kcp.io
 spec:
   group: cache.kcp.io
   names:
@@ -241,6 +241,33 @@ spec:
               x-kubernetes-list-map-keys:
               - url
               x-kubernetes-list-type: map
+            identityPin:
+              description: |-
+                identityPin is the last state of the identity of the referenced
+                ClusterCachedResource this endpoint slice accepted. The slice only follows a
+                log of the identity that extends the pin, or one a recovery sealed in the
+                platform log superseded it with. It is set with the KeyEventIdentities
+                feature gate.
+              properties:
+                digest:
+                  description: digest is the digest of the last event accepted.
+                  pattern: ^[a-f0-9]{64}$
+                  type: string
+                platformSequence:
+                  description: |-
+                    platformSequence is the position in the platform log of the seal
+                    of the last recovery accepted. It is zero without one.
+                  format: int64
+                  minimum: 0
+                  type: integer
+                sequence:
+                  description: sequence is the position of the last event accepted.
+                  format: int64
+                  minimum: 0
+                  type: integer
+              required:
+              - digest
+              type: object
             shardSelector:
               description: |-
                 shardSelector is the selector used to filter the shards. It is used to filter the shards

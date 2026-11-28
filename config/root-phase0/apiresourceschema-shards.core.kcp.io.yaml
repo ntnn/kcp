@@ -1,7 +1,7 @@
 apiVersion: apis.kcp.io/v1alpha1
 kind: APIResourceSchema
 metadata:
-  name: v260918-a4e5da811.shards.core.kcp.io
+  name: v261128-97f942472.shards.core.kcp.io
 spec:
   group: core.kcp.io
   names:
@@ -189,6 +189,30 @@ spec:
                 - type
                 type: object
               type: array
+            identityPlatformLog:
+              description: |-
+                identityPlatformLog is the head of the platform log of identities the shard
+                uses. It is published with the KeyEventIdentities feature gate so that
+                shards can tell when their platform log files diverge.
+              properties:
+                digest:
+                  description: digest is the digest of that event.
+                  pattern: ^[a-f0-9]{64}$
+                  type: string
+                forked:
+                  description: |-
+                    forked tells that the platform log file of the shard holds competing events
+                    after that event. Nothing sealed at or after a fork is applied.
+                  type: boolean
+                sequence:
+                  description: sequence is the position of the last event of the platform
+                    log the shard applies.
+                  format: int64
+                  minimum: 0
+                  type: integer
+              required:
+              - digest
+              type: object
             used:
               additionalProperties:
                 anyOf:

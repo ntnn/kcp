@@ -38,6 +38,10 @@ type ShardStatusApplyConfiguration struct {
 	Used *v1.ResourceList `json:"used,omitempty"`
 	// Current processing state of the Shard.
 	Conditions *conditionsv1alpha1.Conditions `json:"conditions,omitempty"`
+	// identityPlatformLog is the head of the platform log of identities the shard
+	// uses. It is published with the KeyEventIdentities feature gate so that
+	// shards can tell when their platform log files diverge.
+	IdentityPlatformLog *IdentityPlatformLogStatusApplyConfiguration `json:"identityPlatformLog,omitempty"`
 }
 
 // ShardStatusApplyConfiguration constructs a declarative configuration of the ShardStatus type for use with
@@ -67,5 +71,13 @@ func (b *ShardStatusApplyConfiguration) WithUsed(value v1.ResourceList) *ShardSt
 // If called multiple times, the Conditions field is set to the value of the last call.
 func (b *ShardStatusApplyConfiguration) WithConditions(value conditionsv1alpha1.Conditions) *ShardStatusApplyConfiguration {
 	b.Conditions = &value
+	return b
+}
+
+// WithIdentityPlatformLog sets the IdentityPlatformLog field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the IdentityPlatformLog field is set to the value of the last call.
+func (b *ShardStatusApplyConfiguration) WithIdentityPlatformLog(value *IdentityPlatformLogStatusApplyConfiguration) *ShardStatusApplyConfiguration {
+	b.IdentityPlatformLog = value
 	return b
 }

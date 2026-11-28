@@ -121,14 +121,20 @@ func TestPerShardFlag(t *testing.T) {
 	}
 }
 
-func TestFeatureGateFlags(t *testing.T) {
+func TestVirtualWorkspaceFlags(t *testing.T) {
 	t.Parallel()
-	flags := []string{"--run-virtual-workspaces=false", "--feature-gates=A=true", "--v=2", "--feature-gates=A=false"}
-	got := featureGateFlags(flags)
-	if len(got) != 2 || got[0] != "--feature-gates=A=true" || got[1] != "--feature-gates=A=false" {
-		t.Fatalf("unexpected feature gate flags %v", got)
+	flags := []string{"--run-virtual-workspaces=false", "--feature-gates=A=true", "--v=2", "--identity-platform-log-file=/tmp/log.json", "--feature-gates=A=false"}
+	got := virtualWorkspaceFlags(flags)
+	want := []string{"--feature-gates=A=true", "--identity-platform-log-file=/tmp/log.json", "--feature-gates=A=false"}
+	if len(got) != len(want) {
+		t.Fatalf("unexpected flags %v, expected %v", got, want)
 	}
-	if got := featureGateFlags(nil); got != nil {
-		t.Fatalf("unexpected feature gate flags %v", got)
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("unexpected flags %v, expected %v", got, want)
+		}
+	}
+	if got := virtualWorkspaceFlags(nil); got != nil {
+		t.Fatalf("unexpected flags %v", got)
 	}
 }

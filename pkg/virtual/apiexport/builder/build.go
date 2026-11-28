@@ -89,6 +89,7 @@ func BuildVirtualWorkspace(
 	kubeClusterClient, deepSARClient kcpkubernetesclientset.ClusterInterface,
 	kcpClusterClient kcpclientset.ClusterInterface,
 	cachedKcpInformers, kcpInformers kcpinformers.SharedInformerFactory,
+	identityPlatformLog *identity.PlatformFile,
 ) ([]rootapiserver.NamedVirtualWorkspace, error) {
 	readyCh := make(chan struct{})
 
@@ -100,7 +101,7 @@ func BuildVirtualWorkspace(
 		indexers.AddIfNotPresentOrDie(apiExportIndexer, cache.Indexers{
 			indexers.APIExportByIdentity: indexers.IndexAPIExportByIdentity,
 		})
-		identityResolver = identity.NewResolver(nil)
+		identityResolver = identity.NewResolver(identityPlatformLog.Platform)
 		identityResolver.Register(holder.APIExports(apiExportIndexer))
 	}
 
@@ -213,6 +214,9 @@ func BuildVirtualWorkspace(
 			if err != nil {
 				return nil, err
 			}
+			// A recovery or a certification changes which APIExports serve an identity
+			// without any APIExport changing.
+			identityPlatformLog.Subscribe(apiReconciler.EnqueueAll)
 
 			if err := mainConfig.AddPostStartHook(apireconciler.ControllerName, func(hookContext genericapiserver.PostStartHookContext) error {
 				defer close(readyCh)

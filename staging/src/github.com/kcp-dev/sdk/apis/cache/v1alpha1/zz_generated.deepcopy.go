@@ -155,6 +155,11 @@ func (in *ClusterCachedResourceEndpointSliceStatus) DeepCopyInto(out *ClusterCac
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
 	}
+	if in.IdentityPin != nil {
+		in, out := &in.IdentityPin, &out.IdentityPin
+		*out = new(identityv1alpha1.Pin)
+		**out = **in
+	}
 	return
 }
 

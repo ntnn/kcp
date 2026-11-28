@@ -66,9 +66,8 @@ type VirtualWorkspace struct {
 }
 
 // newVirtualWorkspace prepares the standalone virtual workspaces of the shard with the index.
-// featureGates are the --feature-gates flags of that shard: the virtual workspaces run
-// with the gates of the shard they serve.
-func newVirtualWorkspace(ctx context.Context, index int, servingCA *crypto.CA, hostIP string, logDirPath, workDirPath string, clientCA *crypto.CA, cacheServerConfigPath string, featureGates []string) (*VirtualWorkspace, error) {
+// sharedFlags are the flags of that shard its virtual workspaces must run with as well.
+func newVirtualWorkspace(ctx context.Context, index int, servingCA *crypto.CA, hostIP string, logDirPath, workDirPath string, clientCA *crypto.CA, cacheServerConfigPath string, sharedFlags []string) (*VirtualWorkspace, error) {
 	logger := klog.FromContext(ctx)
 	wvDir := filepath.Join(workDirPath, fmt.Sprintf(".kcp-virtual-workspaces-%d", index))
 
@@ -212,7 +211,7 @@ func newVirtualWorkspace(ctx context.Context, index int, servingCA *crypto.CA, h
 		"--audit-log-batch-throttle-enable=true",
 		"--audit-log-batch-throttle-qps=10",
 		fmt.Sprintf("--audit-policy-file=%s", auditPolicyFile),
-	}, featureGates)
+	}, sharedFlags)
 
 	return &VirtualWorkspace{
 		index:       index,

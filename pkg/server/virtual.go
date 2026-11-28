@@ -30,6 +30,7 @@ import (
 
 	kcpkubernetesinformers "github.com/kcp-dev/client-go/informers"
 	kcpinformers "github.com/kcp-dev/sdk/client/informers/externalversions"
+	"github.com/kcp-dev/sdk/identity"
 	frameworkvwoptions "github.com/kcp-dev/virtual-workspace-framework/pkg/options"
 	virtualrootapiserver "github.com/kcp-dev/virtual-workspace-framework/pkg/rootapiserver"
 
@@ -59,6 +60,7 @@ func newVirtualConfig(
 	externalLogicalClusterAdminConfig *rest.Config,
 	kubeSharedInformerFactory kcpkubernetesinformers.SharedInformerFactory,
 	kcpSharedInformerFactory, cacheKcpSharedInformerFactory kcpinformers.SharedInformerFactory,
+	identityPlatformLog *identity.PlatformFile,
 ) (*VirtualConfig, error) {
 	scheme := runtime.NewScheme()
 	metav1.AddToGroupVersion(scheme, schema.GroupVersion{Group: "", Version: "v1"})
@@ -93,6 +95,8 @@ func newVirtualConfig(
 		return nil, err
 	}
 
+	// The embedded virtual workspaces verify identities against the platform log of the shard.
+	o.Virtual.VirtualWorkspaces.IdentityPlatformLog = identityPlatformLog
 	c.Extra.VirtualWorkspaces, err = o.Virtual.VirtualWorkspaces.NewVirtualWorkspaces(
 		config,
 		cacheConfig,

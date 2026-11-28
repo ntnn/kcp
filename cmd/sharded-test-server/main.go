@@ -96,15 +96,16 @@ func perShardFlag(arg string) (int, string, bool) {
 	return index, "--" + match[2], true
 }
 
-// featureGateFlags returns the --feature-gates flags among flags.
-func featureGateFlags(flags []string) []string {
-	var gates []string
+// virtualWorkspaceFlags returns the flags of a shard its standalone virtual workspaces
+// must run with as well: the feature gates and the platform log of identities.
+func virtualWorkspaceFlags(flags []string) []string {
+	var shared []string
 	for _, flag := range flags {
-		if strings.HasPrefix(flag, "--feature-gates=") {
-			gates = append(gates, flag)
+		if strings.HasPrefix(flag, "--feature-gates=") || strings.HasPrefix(flag, "--identity-platform-log-file=") {
+			shared = append(shared, flag)
 		}
 	}
-	return gates
+	return shared
 }
 
 func start(proxyFlags, shardFlags []string, perShardFlags map[int][]string, logDirPath, workDirPath string, numberOfShards int, quiet bool, cacheSyntheticDelay time.Duration, cacheServerConfigPath, externalEtcdServers string) error {
@@ -319,7 +320,7 @@ func start(proxyFlags, shardFlags []string, perShardFlags map[int][]string, logD
 		vwPort = "7444"
 
 		for i := range numberOfShards {
-			vw, err := newVirtualWorkspace(ctx, i, servingCA, hostIP.String(), logDirPath, workDirPath, clientCA, cacheServerConfigPath, featureGateFlags(append(slices.Clone(shardFlags), perShardFlags[i]...)))
+			vw, err := newVirtualWorkspace(ctx, i, servingCA, hostIP.String(), logDirPath, workDirPath, clientCA, cacheServerConfigPath, virtualWorkspaceFlags(append(slices.Clone(shardFlags), perShardFlags[i]...)))
 			if err != nil {
 				return err
 			}

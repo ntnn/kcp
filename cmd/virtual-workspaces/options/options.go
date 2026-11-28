@@ -64,6 +64,9 @@ type Options struct {
 	VirtualWorkspaceAdmission frameworkvwoptions.Admission
 
 	ProfilerAddress string
+
+	// IdentityPlatformLogFile is the path of the platform log of identities.
+	IdentityPlatformLogFile string
 }
 
 func NewOptions() *Options {
@@ -98,6 +101,8 @@ func (o *Options) AddFlags(flags *pflag.FlagSet) {
 	o.Audit.AddFlags(flags)
 	logsapiv1.AddFlags(o.Logs, flags)
 	o.CoreVirtualWorkspaces.AddFlags(flags)
+
+	flags.StringVar(&o.IdentityPlatformLogFile, "identity-platform-log-file", o.IdentityPlatformLogFile, "Path to the platform log of identities: the file with the signed events that authorise recoveries of identities and certify legacy identities. It is the same file the shards get with their flag of the same name; the virtual workspaces verify identities themselves and apply what their copy seals. The file is read again when it changes and may be created after the start. Only used with the KeyEventIdentities feature gate.")
 
 	// The virtual workspaces take the same gates as the shard they serve. A gate that
 	// is on for the shard and off here has the virtual workspaces skip what it guards.

@@ -33,6 +33,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -44,6 +45,7 @@ import (
 	k8sscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/restmapper"
+	"k8s.io/client-go/tools/cache"
 	certutil "k8s.io/client-go/util/cert"
 	"k8s.io/client-go/util/keyutil"
 	"k8s.io/klog/v2"
@@ -66,6 +68,7 @@ import (
 	kcpclientset "github.com/kcp-dev/sdk/client/clientset/versioned/cluster"
 	kcpinformers "github.com/kcp-dev/sdk/client/informers/externalversions"
 
+	configshard "github.com/kcp-dev/kcp/config/shard"
 	configuniversal "github.com/kcp-dev/kcp/config/universal"
 	bootstrappolicy "github.com/kcp-dev/kcp/pkg/authorization/bootstrap"
 	cacheclient "github.com/kcp-dev/kcp/pkg/cache/client"
@@ -100,7 +103,9 @@ import (
 	"github.com/kcp-dev/kcp/pkg/reconciler/core/shardrepresentation"
 	"github.com/kcp-dev/kcp/pkg/reconciler/core/shardstatus"
 	"github.com/kcp-dev/kcp/pkg/reconciler/dynamicrestmapper"
+	"github.com/kcp-dev/kcp/pkg/reconciler/events"
 	"github.com/kcp-dev/kcp/pkg/reconciler/garbagecollector"
+	"github.com/kcp-dev/kcp/pkg/reconciler/identity/platformlog"
 	"github.com/kcp-dev/kcp/pkg/reconciler/kubequota"
 	"github.com/kcp-dev/kcp/pkg/reconciler/migration/logicalclustermigration"
 	"github.com/kcp-dev/kcp/pkg/reconciler/tenancy/bootstrap"
@@ -1365,6 +1370,9 @@ func (s *Server) installAPIExportController(ctx context.Context, config *rest.Co
 	if err != nil {
 		return err
 	}
+	// A recovery or a certification in the platform log changes the log of an
+	// identity without any of its holders changing.
+	s.IdentityPlatformLog.Subscribe(c.EnqueueAll)
 
 	return s.registerController(&controllerWrapper{
 		Name: apiexport.ControllerName,
@@ -1383,6 +1391,68 @@ func (s *Server) installAPIExportController(ctx context.Context, config *rest.Co
 			identitySecretInformers.Start(ctx.Done())
 			identitySecretInformers.WaitForCacheSync(ctx.Done())
 			c.Start(ctx, 2)
+		},
+	})
+}
+
+// identityPlatformLogReloadInterval is how often a shard reads its platform log file again.
+const identityPlatformLogReloadInterval = 5 * time.Second
+
+// installIdentityPlatformLogControllers keeps the platform log of identities of this
+// shard current from its file, and publishes its head on the Shard object of this shard.
+func (s *Server) installIdentityPlatformLogControllers(_ context.Context, config *rest.Config) error {
+	config = rest.AddUserAgent(rest.CopyConfig(config), platformlog.ControllerName)
+	kcpClusterClient, err := kcpclientset.NewForConfig(config)
+	if err != nil {
+		return err
+	}
+
+	// Every replica serves from its own copy of the platform log.
+	if err := s.registerControllerWithoutLeaderElection(&controllerWrapper{
+		Name: "kcp-identity-platform-log-file",
+		Runner: func(ctx context.Context) {
+			s.IdentityPlatformLog.Run(ctx, identityPlatformLogReloadInterval)
+		},
+	}); err != nil {
+		return err
+	}
+
+	shards := s.CacheKcpSharedInformerFactory.Core().V1alpha1().Shards()
+	c, err := platformlog.NewController(platformlog.Options{
+		ShardName: s.Options.Extra.ShardName,
+		GetShard: func(ctx context.Context) (*corev1alpha1.Shard, error) {
+			return kcpClusterClient.Cluster(configshard.SystemShardCluster.Path()).CoreV1alpha1().Shards().Get(ctx, s.Options.Extra.ShardName, metav1.GetOptions{})
+		},
+		UpdateShardStatus: func(ctx context.Context, shard *corev1alpha1.Shard) error {
+			_, err := kcpClusterClient.Cluster(configshard.SystemShardCluster.Path()).CoreV1alpha1().Shards().UpdateStatus(ctx, shard, metav1.UpdateOptions{})
+			return err
+		},
+		ListShards: func() ([]*corev1alpha1.Shard, error) {
+			return shards.Lister().List(labels.Everything())
+		},
+		Platform:    s.IdentityPlatformLog.Platform,
+		PlatformErr: s.IdentityPlatformLog.Err,
+	})
+	if err != nil {
+		return err
+	}
+
+	s.IdentityPlatformLog.Subscribe(c.Enqueue)
+	_, _ = shards.Informer().AddEventHandler(events.WithoutSyncs(cache.ResourceEventHandlerFuncs{
+		AddFunc:    func(any) { c.Enqueue() },
+		UpdateFunc: func(any, any) { c.Enqueue() },
+		DeleteFunc: func(any) { c.Enqueue() },
+	}))
+
+	return s.registerController(&controllerWrapper{
+		Name: platformlog.ControllerName,
+		Wait: func(ctx context.Context, s *Server) error {
+			return wait.PollUntilContextCancel(ctx, waitPollInterval, true, func(ctx context.Context) (bool, error) {
+				return shards.Informer().HasSynced(), nil
+			})
+		},
+		Runner: func(ctx context.Context) {
+			c.Start(ctx)
 		},
 	})
 }

@@ -42,6 +42,7 @@ import (
 	kcpkubernetesclient "github.com/kcp-dev/client-go/kubernetes"
 	kcpclientset "github.com/kcp-dev/sdk/client/clientset/versioned/cluster"
 	kcpinformers "github.com/kcp-dev/sdk/client/informers/externalversions"
+	"github.com/kcp-dev/sdk/identity"
 	virtualrootapiserver "github.com/kcp-dev/virtual-workspace-framework/pkg/rootapiserver"
 
 	"github.com/kcp-dev/kcp/cmd/virtual-workspaces/options"
@@ -77,6 +78,9 @@ func NewCommand(ctx context.Context, errout io.Writer) *cobra.Command {
 }
 
 // Run takes the options, starts the API server and waits until stopCh is closed or initial listening fails.
+// identityPlatformLogReloadInterval is how often the platform log file is read again.
+const identityPlatformLogReloadInterval = 5 * time.Second
+
 func Run(ctx context.Context, o *options.Options) error {
 	logger := klog.FromContext(ctx).WithValues("component", "virtual-workspaces")
 	// parse kubeconfig
@@ -205,6 +209,16 @@ func Run(ctx context.Context, o *options.Options) error {
 		return rootAPIServerConfig.Extra.VirtualWorkspaces
 	}); err != nil {
 		return err
+	}
+
+	// The virtual workspaces verify identities against their own copy of the platform log.
+	if kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.KeyEventIdentities) {
+		identityPlatformLog, err := identity.NewPlatformFile(o.IdentityPlatformLogFile)
+		if err != nil {
+			return err
+		}
+		go identityPlatformLog.Run(ctx, identityPlatformLogReloadInterval)
+		o.CoreVirtualWorkspaces.IdentityPlatformLog = identityPlatformLog
 	}
 
 	rootAPIServerConfig.Extra.VirtualWorkspaces, err = o.CoreVirtualWorkspaces.NewVirtualWorkspaces(identityConfig, cacheConfig, externalLogicalClusterAdminConfig, o.RootPathPrefix, wildcardKubeInformers, wildcardKcpInformers, cacheKcpInformers)

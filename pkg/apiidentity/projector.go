@@ -273,6 +273,22 @@ func (p *Projector) apply(oldExport, newExport *apisv1alpha2.APIExport) {
 	}
 }
 
+// ReprojectAll recomputes the view of every identity. It is for what changes
+// the views without an APIExport event: the platform log.
+func (p *Projector) ReprojectAll() {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+
+	hashes := make([]string, 0, len(p.exports))
+	for hash := range p.exports {
+		hashes = append(hashes, hash)
+	}
+	sort.Strings(hashes)
+	for _, hash := range hashes {
+		p.reproject(hash)
+	}
+}
+
 // reproject recomputes one identity's view and emits the change, if any.
 // Called with the lock held.
 func (p *Projector) reproject(hash string) {

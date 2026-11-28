@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strconv"
 	"testing"
@@ -142,6 +143,8 @@ func TestMerge(t *testing.T) {
 		seals    func(mergeScenario) []Seal
 		logs     func(mergeScenario) []Log
 		expected func(*testing.T, mergeScenario) Log
+		// err is what Verify says of the merged log, nil when it verifies.
+		err error
 	}{
 		"no log": {
 			logs: func(mergeScenario) []Log { return nil },
@@ -324,6 +327,8 @@ func TestMerge(t *testing.T) {
 			expected: func(_ *testing.T, s mergeScenario) Log {
 				return Log{Events: []Event{s.inception, s.rotate1}}
 			},
+			// The chain that is left is from before the sealed recovery.
+			err: ErrRecoveryMissing,
 		},
 		"a recovery whose predecessor is not a valid event is not applied": {
 			seals: func(s mergeScenario) []Seal {
@@ -339,6 +344,7 @@ func TestMerge(t *testing.T) {
 			expected: func(_ *testing.T, s mergeScenario) Log {
 				return Log{Events: []Event{s.inception, s.rotate1, s.rotate2, s.rotate3}}
 			},
+			err: ErrRecoveryMissing,
 		},
 	}
 
@@ -353,7 +359,7 @@ func TestMerge(t *testing.T) {
 
 				if len(merged.Events) > 0 {
 					_, err := Verify(scenario.hash, merged, scenario.platform)
-					require.NoError(t, err, "a merged log verifies")
+					require.ErrorIs(t, err, cas.err, "a merged log verifies, unless it lacks a sealed recovery")
 				}
 			})
 		}
@@ -634,7 +640,11 @@ func FuzzMerge(f *testing.F) {
 		if len(merged.Events) == 0 && len(merged.Fork) == 0 {
 			return
 		}
+		// A log from before the recovery sealed last is all that is left
+		// when the events of that recovery or of the chain below it are missing.
 		_, err := Verify(scenario.hash, merged, scenario.platform)
-		require.NoError(t, err, "a merged log does not verify")
+		if !errors.Is(err, ErrRecoveryMissing) {
+			require.NoError(t, err, "a merged log does not verify")
+		}
 	})
 }

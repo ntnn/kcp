@@ -21,6 +21,7 @@ package v1alpha1
 import (
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 	corev1alpha1 "github.com/kcp-dev/sdk/client/applyconfiguration/core/v1alpha1"
+	identityv1alpha1 "github.com/kcp-dev/sdk/client/applyconfiguration/identity/v1alpha1"
 )
 
 // ClusterCachedResourceEndpointSliceStatusApplyConfiguration represents a declarative configuration of the ClusterCachedResourceEndpointSliceStatus type for use
@@ -36,6 +37,12 @@ type ClusterCachedResourceEndpointSliceStatusApplyConfiguration struct {
 	// when determining partition scope when deriving the endpoints. This is set by owning shard,
 	// and is used by follower shards to determine if its inscope or not.
 	ShardSelector *string `json:"shardSelector,omitempty"`
+	// identityPin is the last state of the identity of the referenced
+	// ClusterCachedResource this endpoint slice accepted. The slice only follows a
+	// log of the identity that extends the pin, or one a recovery sealed in the
+	// platform log superseded it with. It is set with the KeyEventIdentities
+	// feature gate.
+	IdentityPin *identityv1alpha1.PinApplyConfiguration `json:"identityPin,omitempty"`
 }
 
 // ClusterCachedResourceEndpointSliceStatusApplyConfiguration constructs a declarative configuration of the ClusterCachedResourceEndpointSliceStatus type for use with
@@ -70,5 +77,13 @@ func (b *ClusterCachedResourceEndpointSliceStatusApplyConfiguration) WithCluster
 // If called multiple times, the ShardSelector field is set to the value of the last call.
 func (b *ClusterCachedResourceEndpointSliceStatusApplyConfiguration) WithShardSelector(value string) *ClusterCachedResourceEndpointSliceStatusApplyConfiguration {
 	b.ShardSelector = &value
+	return b
+}
+
+// WithIdentityPin sets the IdentityPin field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the IdentityPin field is set to the value of the last call.
+func (b *ClusterCachedResourceEndpointSliceStatusApplyConfiguration) WithIdentityPin(value *identityv1alpha1.PinApplyConfiguration) *ClusterCachedResourceEndpointSliceStatusApplyConfiguration {
+	b.IdentityPin = value
 	return b
 }

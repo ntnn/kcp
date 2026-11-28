@@ -52,6 +52,7 @@ func (o *Admin) NewAdmin(
 	_ *rest.Config,
 	cacheConfig *rest.Config,
 	cachedKcpInformers kcpinformers.SharedInformerFactory,
+	identityPlatformLog *identity.PlatformFile,
 ) ([]rootapiserver.NamedVirtualWorkspace, error) {
 	// We assume the cacheConfig already has the cache-related roundtrippers applied.
 	cacheDynamicClusterClient, err := kcpdynamic.NewForConfig(cacheConfig)
@@ -64,9 +65,11 @@ func (o *Admin) NewAdmin(
 	// With key event identities the view verifies the logs it is computed from.
 	var platform func() identity.Platform
 	if kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.KeyEventIdentities) {
-		platform = func() identity.Platform { return identity.Platform{} }
+		platform = identityPlatformLog.Platform
 	}
 	identities := apiidentity.NewProjector(apiidentity.IsCoreExport, platform)
+	// A recovery or a certification changes the view without any APIExport changing.
+	identityPlatformLog.Subscribe(identities.ReprojectAll)
 	registration, err := cachedKcpInformers.Apis().V1alpha2().APIExports().Informer().AddEventHandler(identities)
 	if err != nil {
 		return nil, err

@@ -32,6 +32,11 @@ func (in EndpointSelector) OpenAPIModelName() string {
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.
+func (in IdentityPlatformLogStatus) OpenAPIModelName() string {
+	return "com.github.kcp-dev.sdk.apis.core.v1alpha1.IdentityPlatformLogStatus"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
 func (in LogicalCluster) OpenAPIModelName() string {
 	return "com.github.kcp-dev.sdk.apis.core.v1alpha1.LogicalCluster"
 }

@@ -355,6 +355,19 @@ func (c *controller) enqueueIdentityHolders(changed *apisv1alpha2.APIExport) {
 	}
 }
 
+// EnqueueAll enqueues every APIExport of this shard. It is for what changes the
+// identities of all APIExports at once, such as the platform log of identities.
+func (c *controller) EnqueueAll() {
+	list, err := c.listAPIExports()
+	if err != nil {
+		utilruntime.HandleError(err)
+		return
+	}
+	for i := range list {
+		c.enqueueAPIExport(list[i])
+	}
+}
+
 func (c *controller) enqueueAllAPIExports(shard *corev1alpha1.Shard) {
 	list, err := c.listAPIExports()
 	if err != nil {

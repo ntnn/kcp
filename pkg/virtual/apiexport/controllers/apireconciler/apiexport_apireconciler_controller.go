@@ -153,6 +153,24 @@ type APIReconciler struct {
 	apiSets map[dynamiccontext.APIDomainKey]apidefinition.APIDefinitionSet
 }
 
+// EnqueueAll enqueues every APIExport. It is for what changes the APIs of all
+// APIExports at once, such as the platform log of identities.
+func (c *APIReconciler) EnqueueAll() {
+	exports, err := c.apiExportLister.List(labels.Everything())
+	if err != nil {
+		utilruntime.HandleError(err)
+		return
+	}
+	for _, export := range exports {
+		key, err := kcpcache.MetaClusterNamespaceKeyFunc(export)
+		if err != nil {
+			utilruntime.HandleError(err)
+			continue
+		}
+		c.queue.Add(key)
+	}
+}
+
 func (c *APIReconciler) enqueueAPIResourceSchema(apiResourceSchema *apisv1alpha1.APIResourceSchema, logger logr.Logger) {
 	key, err := kcpcache.DeletionHandlingMetaClusterNamespaceKeyFunc(apiResourceSchema)
 	if err != nil {

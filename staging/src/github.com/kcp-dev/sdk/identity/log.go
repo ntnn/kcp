@@ -74,6 +74,9 @@ var (
 	// ErrConflictingCertification is returned for a legacy hash
 	// the platform log certifies for more than one inception event.
 	ErrConflictingCertification = errors.New("platform log certifies more than one inception event")
+	// ErrRecoveryMissing is returned for a log without the recovery event the platform
+	// log sealed last for its identity. Such a log is from before that recovery.
+	ErrRecoveryMissing = errors.New("log lacks the recovery the platform log sealed last")
 	// ErrNoSharedMemberKey is returned when a shared member proof
 	// is checked against an identity without a shared member key.
 	ErrNoSharedMemberKey = errors.New("identity has no shared member key")
@@ -195,6 +198,13 @@ func Verify(hash string, log Log, platform Platform) (State, error) {
 		state.RecoverySeal = max(state.RecoverySeal, link.seal)
 	}
 
+	// The platform log orders recoveries. A log that stops at an older one, or at none,
+	// is a replay of the state the last recovery replaced.
+	// A certification sealed after a recovery is the later word of the platform.
+	if sealed := platform.lastRecovery[hash]; sealed > state.RecoverySeal && sealed > platform.lastCertification(hash) {
+		return State{}, fmt.Errorf("verifying log of identity %s: %w: seal %d, the log holds seal %d", hash, ErrRecoveryMissing, sealed, state.RecoverySeal)
+	}
+
 	state.Kind, err = kindOf(hash, inception, state.RecoverySeal, platform)
 	if err != nil {
 		return State{}, fmt.Errorf("verifying log of identity %s: %w", hash, err)
@@ -237,13 +247,9 @@ func kindOf(hash, inception string, recoverySeal int64, platform Platform) (Kind
 		return KindNative, nil
 	}
 
-	lastCertification := int64(0)
-	for _, certification := range certified {
-		lastCertification = max(lastCertification, certification.seal)
-	}
 	// A recovery sealed after every certification confirms the chain below it,
 	// the inception event included.
-	if recoverySeal > lastCertification {
+	if recoverySeal > platform.lastCertification(hash) {
 		return KindCertified, nil
 	}
 

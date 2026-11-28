@@ -25,6 +25,7 @@ import (
 
 	kcpkubernetesinformers "github.com/kcp-dev/client-go/informers"
 	kcpinformers "github.com/kcp-dev/sdk/client/informers/externalversions"
+	"github.com/kcp-dev/sdk/identity"
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/rootapiserver"
 
 	adminoptions "github.com/kcp-dev/kcp/pkg/virtual/admin/options"
@@ -44,6 +45,12 @@ type Options struct {
 	InitializingWorkspaces *initializingworkspacesoptions.InitializingWorkspaces
 	MigratingWorkspaces    *migratingworkspacesoptions.MigratingWorkspaces
 	TerminatingWorkspaces  *terminatingworkspaceoptions.TerminatingWorkspaces
+
+	// IdentityPlatformLog is the platform log of identities the virtual workspaces
+	// verify key event logs against. It is no flag of its own: the process that hosts
+	// the virtual workspaces loads the file and sets it before NewVirtualWorkspaces.
+	// Nil stands for no platform log.
+	IdentityPlatformLog *identity.PlatformFile
 }
 
 func NewOptions() *Options {
@@ -91,7 +98,7 @@ func (o *Options) NewVirtualWorkspaces(
 	wildcardKubeInformers kcpkubernetesinformers.SharedInformerFactory,
 	wildcardKcpInformers, cachedKcpInformers kcpinformers.SharedInformerFactory,
 ) ([]rootapiserver.NamedVirtualWorkspace, error) {
-	apiexports, err := o.APIExport.NewVirtualWorkspaces(rootPathPrefix, config, cachedKcpInformers, wildcardKcpInformers)
+	apiexports, err := o.APIExport.NewVirtualWorkspaces(rootPathPrefix, config, cachedKcpInformers, wildcardKcpInformers, o.IdentityPlatformLog)
 	if err != nil {
 		return nil, err
 	}
@@ -122,6 +129,7 @@ func (o *Options) NewVirtualWorkspaces(
 		config,
 		cacheConfig,
 		cachedKcpInformers,
+		o.IdentityPlatformLog,
 	)
 	if err != nil {
 		return nil, err

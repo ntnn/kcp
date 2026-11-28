@@ -124,6 +124,7 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		cachev1alpha1.ResourceCount{}.OpenAPIModelName():                              schema_sdk_apis_cache_v1alpha1_ResourceCount(ref),
 		corev1alpha1.Endpoint{}.OpenAPIModelName():                                    schema_sdk_apis_core_v1alpha1_Endpoint(ref),
 		corev1alpha1.EndpointSelector{}.OpenAPIModelName():                            schema_sdk_apis_core_v1alpha1_EndpointSelector(ref),
+		corev1alpha1.IdentityPlatformLogStatus{}.OpenAPIModelName():                   schema_sdk_apis_core_v1alpha1_IdentityPlatformLogStatus(ref),
 		corev1alpha1.LogicalCluster{}.OpenAPIModelName():                              schema_sdk_apis_core_v1alpha1_LogicalCluster(ref),
 		corev1alpha1.LogicalClusterList{}.OpenAPIModelName():                          schema_sdk_apis_core_v1alpha1_LogicalClusterList(ref),
 		corev1alpha1.LogicalClusterOwner{}.OpenAPIModelName():                         schema_sdk_apis_core_v1alpha1_LogicalClusterOwner(ref),
@@ -3595,11 +3596,17 @@ func schema_sdk_apis_cache_v1alpha1_ClusterCachedResourceEndpointSliceStatus(ref
 							Format:      "",
 						},
 					},
+					"identityPin": {
+						SchemaProps: spec.SchemaProps{
+							Description: "identityPin is the last state of the identity of the referenced ClusterCachedResource this endpoint slice accepted. The slice only follows a log of the identity that extends the pin, or one a recovery sealed in the platform log superseded it with. It is set with the KeyEventIdentities feature gate.",
+							Ref:         ref(identityv1alpha1.Pin{}.OpenAPIModelName()),
+						},
+					},
 				},
 			},
 		},
 		Dependencies: []string{
-			corev1alpha1.Endpoint{}.OpenAPIModelName(), conditionsv1alpha1.Condition{}.OpenAPIModelName()},
+			corev1alpha1.Endpoint{}.OpenAPIModelName(), identityv1alpha1.Pin{}.OpenAPIModelName(), conditionsv1alpha1.Condition{}.OpenAPIModelName()},
 	}
 }
 
@@ -4029,6 +4036,43 @@ func schema_sdk_apis_core_v1alpha1_EndpointSelector(ref common.ReferenceCallback
 		},
 		Dependencies: []string{
 			v1.LabelSelector{}.OpenAPIModelName()},
+	}
+}
+
+func schema_sdk_apis_core_v1alpha1_IdentityPlatformLogStatus(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "IdentityPlatformLogStatus is the head of the platform log of identities a shard uses. The platform log files of all shards must be prefixes of one another.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"sequence": {
+						SchemaProps: spec.SchemaProps{
+							Description: "sequence is the position of the last event of the platform log the shard applies.",
+							Default:     0,
+							Type:        []string{"integer"},
+							Format:      "int64",
+						},
+					},
+					"digest": {
+						SchemaProps: spec.SchemaProps{
+							Description: "digest is the digest of that event.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"forked": {
+						SchemaProps: spec.SchemaProps{
+							Description: "forked tells that the platform log file of the shard holds competing events after that event. Nothing sealed at or after a fork is applied.",
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"digest"},
+			},
+		},
 	}
 }
 
@@ -4613,11 +4657,17 @@ func schema_sdk_apis_core_v1alpha1_ShardStatus(ref common.ReferenceCallback) com
 							},
 						},
 					},
+					"identityPlatformLog": {
+						SchemaProps: spec.SchemaProps{
+							Description: "identityPlatformLog is the head of the platform log of identities the shard uses. It is published with the KeyEventIdentities feature gate so that shards can tell when their platform log files diverge.",
+							Ref:         ref(corev1alpha1.IdentityPlatformLogStatus{}.OpenAPIModelName()),
+						},
+					},
 				},
 			},
 		},
 		Dependencies: []string{
-			conditionsv1alpha1.Condition{}.OpenAPIModelName(), "k8s.io/apimachinery/pkg/api/resource.Quantity"},
+			corev1alpha1.IdentityPlatformLogStatus{}.OpenAPIModelName(), conditionsv1alpha1.Condition{}.OpenAPIModelName(), "k8s.io/apimachinery/pkg/api/resource.Quantity"},
 	}
 }
 
