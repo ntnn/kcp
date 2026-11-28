@@ -17,6 +17,7 @@ limitations under the License.
 package identity
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"testing"
@@ -28,13 +29,16 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/rest"
 
 	kcpapiextensionsclientset "github.com/kcp-dev/client-go/apiextensions/client"
+	kcpdynamic "github.com/kcp-dev/client-go/dynamic"
 	"github.com/kcp-dev/logicalcluster/v3"
 	apisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
+	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	cachev1alpha1 "github.com/kcp-dev/sdk/apis/cache/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/core"
 	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
@@ -200,4 +204,182 @@ func TestHolderStatusIsNotWritable(t *testing.T) {
 
 	unchanged := c.eventuallyExport(t, attackerPath, "attacker", identityValid)
 	assert.NotEqual(t, victim.Status.IdentityHash, unchanged.Status.IdentityHash)
+}
+
+// cachedSheriffsExport is the name of the APIExport that serves the cached sheriffs.
+const cachedSheriffsExport = "cached-sheriffs"
+
+// createCachedSheriffsExport creates an APIExport that serves the sheriffs of the ClusterCachedResource
+// of the workspace, and the ClusterCachedResourceEndpointSlice between the two.
+func (c clients) createCachedSheriffsExport(t *testing.T, path logicalcluster.Path) {
+	t.Helper()
+
+	gr := metav1.GroupResource(wildwestv1alpha1.SchemeGroupVersion.WithResource("sheriffs").GroupResource())
+	sheriffsSchema, err := apisv1alpha1.CRDToAPIResourceSchema(wildwest.CRD(t, gr), "today")
+	require.NoError(t, err)
+	_, err = c.kcp.Cluster(path).ApisV1alpha1().APIResourceSchemas().Create(t.Context(), sheriffsSchema, metav1.CreateOptions{})
+	require.NoError(t, err, "creating APIResourceSchema %s|%s", path, sheriffsSchema.Name)
+
+	_, err = c.kcp.Cluster(path).ApisV1alpha2().APIExports().Create(t.Context(), &apisv1alpha2.APIExport{
+		ObjectMeta: metav1.ObjectMeta{Name: cachedSheriffsExport},
+		Spec: apisv1alpha2.APIExportSpec{
+			Resources: []apisv1alpha2.ResourceSchema{{
+				Group:  gr.Group,
+				Name:   gr.Resource,
+				Schema: sheriffsSchema.Name,
+				Storage: apisv1alpha2.ResourceSchemaStorage{
+					Virtual: &apisv1alpha2.ResourceSchemaStorageVirtual{
+						Reference: corev1.TypedLocalObjectReference{
+							APIGroup: new(cachev1alpha1.SchemeGroupVersion.Group),
+							Kind:     "ClusterCachedResourceEndpointSlice",
+							Name:     cachedSheriffs,
+						},
+					},
+				},
+			}},
+		},
+	}, metav1.CreateOptions{})
+	require.NoError(t, err, "creating APIExport %s|%s", path, cachedSheriffsExport)
+
+	_, err = c.kcp.Cluster(path).CacheV1alpha1().ClusterCachedResourceEndpointSlices().Create(t.Context(), &cachev1alpha1.ClusterCachedResourceEndpointSlice{
+		ObjectMeta: metav1.ObjectMeta{Name: cachedSheriffs},
+		Spec: cachev1alpha1.ClusterCachedResourceEndpointSliceSpec{
+			ClusterCachedResource: cachev1alpha1.ClusterCachedResourceReference{Name: cachedSheriffs},
+			APIExport:             cachev1alpha1.ExportBindingReference{Name: cachedSheriffsExport},
+		},
+	}, metav1.CreateOptions{})
+	require.NoError(t, err, "creating ClusterCachedResourceEndpointSlice %s|%s", path, cachedSheriffs)
+}
+
+// eventuallyEndpointSlice waits until the ClusterCachedResourceEndpointSlice passes the check and returns it.
+func (c clients) eventuallyEndpointSlice(t *testing.T, path logicalcluster.Path, check func(*cachev1alpha1.ClusterCachedResourceEndpointSlice) (bool, string)) *cachev1alpha1.ClusterCachedResourceEndpointSlice {
+	t.Helper()
+
+	var endpointSlice *cachev1alpha1.ClusterCachedResourceEndpointSlice
+	kcptestinghelpers.Eventually(t, func() (bool, string) {
+		var err error
+		endpointSlice, err = c.kcp.Cluster(path).CacheV1alpha1().ClusterCachedResourceEndpointSlices().Get(t.Context(), cachedSheriffs, metav1.GetOptions{})
+		if err != nil {
+			return false, err.Error()
+		}
+		return check(endpointSlice)
+	}, wait.ForeverTestTimeout, 100*time.Millisecond, "ClusterCachedResourceEndpointSlice %s|%s", path, cachedSheriffs)
+	return endpointSlice
+}
+
+// sliceServes is a check that the endpoint slice accepted the identity of its ClusterCachedResource.
+// It has endpoints only on the shards with a consumer.
+func sliceServes(endpointSlice *cachev1alpha1.ClusterCachedResourceEndpointSlice) (bool, string) {
+	return conditions.IsTrue(endpointSlice, cachev1alpha1.ClusterCachedResourceValid) &&
+		conditions.IsTrue(endpointSlice, cachev1alpha1.APIExportValid), fmt.Sprintf("conditions: %v", endpointSlice.Status.Conditions)
+}
+
+// sliceRefuses is a check that the endpoint slice does not serve its ClusterCachedResource for the reason.
+func sliceRefuses(reason string) func(*cachev1alpha1.ClusterCachedResourceEndpointSlice) (bool, string) {
+	return func(endpointSlice *cachev1alpha1.ClusterCachedResourceEndpointSlice) (bool, string) {
+		condition := conditions.Get(endpointSlice, cachev1alpha1.ClusterCachedResourceValid)
+		state := fmt.Sprintf("ClusterCachedResourceValid: %v, endpoints: %d", condition, len(endpointSlice.Status.ClusterCachedResourceEndpoints))
+		return condition != nil && condition.Status == corev1.ConditionFalse && condition.Reason == reason &&
+			len(endpointSlice.Status.ClusterCachedResourceEndpoints) == 0, state
+	}
+}
+
+// cachedSheriffNames lists the names of the cached sheriffs a consumer workspace sees.
+func cachedSheriffNames(ctx context.Context, cfg *rest.Config, path logicalcluster.Path) ([]string, error) {
+	dynamicClient, err := kcpdynamic.NewForConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	list, err := dynamicClient.Cluster(path).Resource(wildwestv1alpha1.SchemeGroupVersion.WithResource("sheriffs")).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(list.Items))
+	for _, item := range list.Items {
+		names = append(names, item.GetName())
+	}
+	return names, nil
+}
+
+// S1, S10 for cached resources: what a ClusterCachedResource replicates is served through an endpoint slice
+// only while the ClusterCachedResource may serve its identity, and the slice pins the identity it accepted.
+func TestClusterCachedResourceEndpointSliceIdentity(t *testing.T) {
+	t.Parallel()
+	framework.Suite(t, framework.ParallelSuite)
+
+	server := kcptesting.SharedKcpServer(t)
+	cfg := server.BaseConfig(t)
+	c := newClients(t, cfg)
+
+	orgPath, _ := kcptesting.NewWorkspaceFixture(t, server, core.RootCluster.Path(), kcptesting.WithType(core.RootCluster.Path(), "organization"))
+	ownerPath, _ := kcptesting.NewWorkspaceFixture(t, server, orgPath)
+	joinerPath, joinerWorkspace := kcptesting.NewWorkspaceFixture(t, server, orgPath)
+	consumerPath, _ := kcptesting.NewWorkspaceFixture(t, server, orgPath)
+
+	c.createCachedSheriffs(t, cfg, ownerPath, nil)
+	owner := c.eventuallyCachedResource(t, ownerPath, replicating(true, ""))
+	identityHash := owner.Status.IdentityHash
+
+	t.Log("A ClusterCachedResource that joined by hash and is not named is not served through an endpoint slice")
+	c.createCachedSheriffs(t, cfg, joinerPath, &cachev1alpha1.Identity{
+		HolderSpec: identityv1alpha1.HolderSpec{Hash: identityHash},
+	})
+	c.eventuallyCachedResource(t, joinerPath, replicating(false, identityv1alpha1.IdentityNotMemberReason))
+	c.createCachedSheriffsExport(t, joinerPath)
+	refused := c.eventuallyEndpointSlice(t, joinerPath, sliceRefuses(identityv1alpha1.IdentityNotServedReason))
+	assert.Empty(t, refused.Status.IdentityHash, "nothing is pinned before the identity is accepted")
+	assert.Nil(t, refused.Status.IdentityPin)
+
+	dynamicClient, err := kcpdynamic.NewForConfig(cfg)
+	require.NoError(t, err)
+	_, err = dynamicClient.Cluster(joinerPath).Resource(wildwestv1alpha1.SchemeGroupVersion.WithResource("sheriffs")).Create(t.Context(), &unstructured.Unstructured{
+		Object: map[string]any{
+			"apiVersion": wildwestv1alpha1.SchemeGroupVersion.String(),
+			"kind":       "Sheriff",
+			"metadata":   map[string]any{"name": "wyatt"},
+		},
+	}, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	t.Log("The owner names it: the endpoint slice pins the identity and a consumer sees the cached sheriffs")
+	named := holders.ClusterCachedResourceReference(logicalcluster.Name(joinerWorkspace.Spec.Cluster), cachedSheriffs)
+	patch, err := json.Marshal(map[string]any{
+		"spec": map[string]any{
+			"identity": map[string]any{
+				"members": identity.ReferencesToAPI([]identity.HolderReference{named}),
+			},
+		},
+	})
+	require.NoError(t, err)
+	_, err = c.kcp.Cluster(ownerPath).CacheV1alpha1().ClusterCachedResources().Patch(t.Context(), cachedSheriffs, types.MergePatchType, patch, metav1.PatchOptions{})
+	require.NoError(t, err)
+	serving := c.eventuallyEndpointSlice(t, joinerPath, sliceServes)
+	assert.Equal(t, identityHash, serving.Status.IdentityHash)
+	require.NotNil(t, serving.Status.IdentityPin)
+	assert.Equal(t, int64(1), serving.Status.IdentityPin.Generation, "the statement that names the joiner is the first of the identity")
+
+	c.bind(t, joinerPath, cachedSheriffsExport, consumerPath)
+	c.eventuallyBinding(t, consumerPath, cachedSheriffsExport, bound)
+	kcptestinghelpers.Eventually(t, func() (bool, string) {
+		names, err := cachedSheriffNames(t.Context(), cfg, consumerPath)
+		if err != nil {
+			return false, err.Error()
+		}
+		return containsAll(names, "wyatt"), joinNames(names)
+	}, wait.ForeverTestTimeout, 100*time.Millisecond, "the consumer sees the cached sheriff")
+
+	t.Log("The owner removes it: the endpoint slice stops serving and keeps its pin, the consumer sees nothing")
+	_, err = c.kcp.Cluster(ownerPath).CacheV1alpha1().ClusterCachedResources().Patch(t.Context(), cachedSheriffs, types.MergePatchType,
+		[]byte(`{"spec":{"identity":{"members":null}}}`), metav1.PatchOptions{})
+	require.NoError(t, err)
+	stopped := c.eventuallyEndpointSlice(t, joinerPath, sliceRefuses(identityv1alpha1.IdentityNotServedReason))
+	assert.Equal(t, identityHash, stopped.Status.IdentityHash)
+	assert.Equal(t, serving.Status.IdentityPin, stopped.Status.IdentityPin)
+	kcptestinghelpers.Eventually(t, func() (bool, string) {
+		names, err := cachedSheriffNames(t.Context(), cfg, consumerPath)
+		if err != nil {
+			return true, ""
+		}
+		return len(names) == 0, joinNames(names)
+	}, wait.ForeverTestTimeout, 100*time.Millisecond, "the consumer must not see the cached sheriff any more")
 }

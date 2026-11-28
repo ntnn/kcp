@@ -36,13 +36,16 @@ import (
 	apisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	cachev1alpha1 "github.com/kcp-dev/sdk/apis/cache/v1alpha1"
+	"github.com/kcp-dev/sdk/apis/core"
 	kcpinformers "github.com/kcp-dev/sdk/client/informers/externalversions"
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/apidefinition"
 	dynamiccontext "github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/context"
 
+	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/informer"
 	"github.com/kcp-dev/kcp/pkg/logging"
+	"github.com/kcp-dev/kcp/pkg/reconciler/cache/clustercachedresourceendpointslice"
 	"github.com/kcp-dev/kcp/pkg/tombstone"
 )
 
@@ -58,6 +61,8 @@ func NewAPIReconciler(
 	localKcpInformers kcpinformers.SharedInformerFactory,
 	globalKcpInformers kcpinformers.SharedInformerFactory,
 	createAPIDefinition CreateAPIDefinitionFunc,
+	identityResolver *identity.Resolver,
+	identityServing *identity.Serving,
 ) (*APIReconciler, error) {
 	c := &APIReconciler{
 		queue: workqueue.NewTypedRateLimitingQueueWithConfig(
@@ -98,9 +103,44 @@ func NewAPIReconciler(
 				name,
 			)
 		},
+		checkIdentity: checkIdentityWith(identityServing),
 	}
 
 	logger := logging.WithReconciler(klog.Background(), ControllerName)
+
+	if identityServing.Enabled() {
+		globalSliceIndexer := globalKcpInformers.Cache().V1alpha1().ClusterCachedResourceEndpointSlices().Informer().GetIndexer()
+		indexers.AddIfNotPresentOrDie(globalSliceIndexer, cache.Indexers{
+			clustercachedresourceendpointslice.IndexClusterCachedResourceEndpointSliceByClusterCachedResource: clustercachedresourceendpointslice.IndexClusterCachedResourceEndpointSliceByClusterCachedResourceFunc,
+		})
+
+		// Whether a ClusterCachedResource is served depends on the other holders of its identity.
+		identityResolver.Subscribe(func(identityHash string) {
+			resources, err := indexers.ByIndex[*cachev1alpha1.ClusterCachedResource](globalKcpInformers.Cache().V1alpha1().ClusterCachedResources().Informer().GetIndexer(), indexers.ClusterCachedResourceByIdentity, identityHash)
+			if err != nil {
+				utilruntime.HandleError(err)
+				return
+			}
+			for _, resource := range resources {
+				for _, path := range []logicalcluster.Path{
+					logicalcluster.NewPath(resource.Annotations[core.LogicalClusterPathAnnotationKey]),
+					logicalcluster.From(resource).Path(),
+				} {
+					if path.Empty() {
+						continue
+					}
+					endpointSlices, err := indexers.ByIndex[*cachev1alpha1.ClusterCachedResourceEndpointSlice](globalSliceIndexer, clustercachedresourceendpointslice.IndexClusterCachedResourceEndpointSliceByClusterCachedResource, path.Join(resource.Name).String())
+					if err != nil {
+						utilruntime.HandleError(err)
+						continue
+					}
+					for _, endpointSlice := range endpointSlices {
+						c.enqueueClusterCachedResourceEndpointSlice(endpointSlice, logger)
+					}
+				}
+			}
+		})
+	}
 
 	_, _ = globalKcpInformers.Cache().V1alpha1().ClusterCachedResourceEndpointSlices().Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
 		AddFunc: func(obj interface{}) {
@@ -131,6 +171,7 @@ type APIReconciler struct {
 	getAPIResourceSchema                  func(cluster logicalcluster.Name, name string) (*apisv1alpha1.APIResourceSchema, error)
 	getClusterCachedResourceByPath        func(path logicalcluster.Path, name string) (*cachev1alpha1.ClusterCachedResource, error)
 	getClusterCachedResourceEndpointSlice func(cluster logicalcluster.Name, name string) (*cachev1alpha1.ClusterCachedResourceEndpointSlice, error)
+	checkIdentity                         func(endpointSlice *cachev1alpha1.ClusterCachedResourceEndpointSlice, clusterCachedResource *cachev1alpha1.ClusterCachedResource) error
 }
 
 func (c *APIReconciler) enqueueClusterCachedResourceEndpointSlice(endpointSlice *cachev1alpha1.ClusterCachedResourceEndpointSlice, logger logr.Logger) {

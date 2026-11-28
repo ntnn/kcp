@@ -28,6 +28,7 @@ import (
 	kcpinformers "github.com/kcp-dev/sdk/client/informers/externalversions"
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/rootapiserver"
 
+	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/pkg/virtual/replication"
 	"github.com/kcp-dev/kcp/pkg/virtual/replication/builder"
 )
@@ -59,6 +60,8 @@ func (o *Replication) NewReplication(
 	cacheConfig *rest.Config,
 	wildcardKcpInformers kcpinformers.SharedInformerFactory,
 	cacheKcpInformers kcpinformers.SharedInformerFactory,
+	identityResolver *identity.Resolver,
+	identityServing *identity.Serving,
 ) (workspaces []rootapiserver.NamedVirtualWorkspace, err error) {
 	config = rest.AddUserAgent(rest.CopyConfig(config), "replication-virtual-workspace")
 	kubeClusterClient, err := kcpkubernetesclientset.NewForConfig(config)
@@ -84,5 +87,7 @@ func (o *Replication) NewReplication(
 		kubeClusterClient,
 		wildcardKcpInformers,
 		cacheKcpInformers,
+		identityResolver,
+		identityServing,
 	)
 }

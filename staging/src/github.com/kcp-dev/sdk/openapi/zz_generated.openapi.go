@@ -3561,11 +3561,24 @@ func schema_sdk_apis_cache_v1alpha1_ClusterCachedResourceEndpointSliceStatus(ref
 							Format:      "",
 						},
 					},
+					"identityHash": {
+						SchemaProps: spec.SchemaProps{
+							Description: "identityHash is the hash of the identity of the ClusterCachedResource this endpoint slice accepted. A ClusterCachedResource with another identity is not served through this endpoint slice. It is set with the IdentityStatements feature gate only.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"identityPin": {
+						SchemaProps: spec.SchemaProps{
+							Description: "identityPin is what this endpoint slice accepted of the identity of the ClusterCachedResource. A later state of the identity is accepted only when it extends the pin: the endpoint slice is not moved back to an older state of the identity or over to another master key chain. It is set with the IdentityStatements feature gate only.",
+							Ref:         ref(identityv1alpha1.Pin{}.OpenAPIModelName()),
+						},
+					},
 				},
 			},
 		},
 		Dependencies: []string{
-			corev1alpha1.Endpoint{}.OpenAPIModelName(), conditionsv1alpha1.Condition{}.OpenAPIModelName()},
+			corev1alpha1.Endpoint{}.OpenAPIModelName(), identityv1alpha1.Pin{}.OpenAPIModelName(), conditionsv1alpha1.Condition{}.OpenAPIModelName()},
 	}
 }
 

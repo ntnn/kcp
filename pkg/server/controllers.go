@@ -2107,6 +2107,8 @@ func (s *Server) installClusterCachedResourceEndpointSliceController(ctx context
 		s.CacheKcpSharedInformerFactory.Apis().V1alpha2().APIExports(),
 		s.KcpSharedInformerFactory.Topology().V1alpha1().Partitions(),
 		kcpClusterClient,
+		s.IdentityResolver,
+		s.IdentityServing,
 	)
 	if err != nil {
 		return err

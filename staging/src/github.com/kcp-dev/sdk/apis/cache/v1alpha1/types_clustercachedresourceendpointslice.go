@@ -20,6 +20,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	corev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 )
 
@@ -106,6 +107,21 @@ type ClusterCachedResourceEndpointSliceStatus struct {
 	//
 	// +optional
 	ShardSelector string `json:"shardSelector,omitempty"`
+
+	// identityHash is the hash of the identity of the ClusterCachedResource this endpoint slice accepted.
+	// A ClusterCachedResource with another identity is not served through this endpoint slice.
+	// It is set with the IdentityStatements feature gate only.
+	//
+	// +optional
+	IdentityHash string `json:"identityHash,omitempty"`
+
+	// identityPin is what this endpoint slice accepted of the identity of the ClusterCachedResource.
+	// A later state of the identity is accepted only when it extends the pin:
+	// the endpoint slice is not moved back to an older state of the identity or over to another master key chain.
+	// It is set with the IdentityStatements feature gate only.
+	//
+	// +optional
+	IdentityPin *identityv1alpha1.Pin `json:"identityPin,omitempty"`
 }
 
 // ClusterCachedResourceEndpoint contains the endpoint information of a Replication service for a specific shard.

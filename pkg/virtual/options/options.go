@@ -127,6 +127,8 @@ func (o *Options) NewVirtualWorkspaces(
 		cacheConfig,
 		wildcardKcpInformers,
 		cachedKcpInformers,
+		identityResolver,
+		identityServing,
 	)
 	if err != nil {
 		return nil, err

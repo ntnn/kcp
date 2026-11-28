@@ -46,6 +46,7 @@ import (
 	cachev1alpha1informers "github.com/kcp-dev/sdk/client/informers/externalversions/cache/v1alpha1"
 	topologyinformers "github.com/kcp-dev/sdk/client/informers/externalversions/topology/v1alpha1"
 
+	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/logging"
 	"github.com/kcp-dev/kcp/pkg/reconciler/committer"
@@ -64,6 +65,8 @@ func NewController(
 	globalAPIExportClusterInformer apisv1alpha2informers.APIExportClusterInformer,
 	partitionClusterInformer topologyinformers.PartitionClusterInformer,
 	kcpClusterClient kcpclientset.ClusterInterface,
+	identityResolver *identity.Resolver,
+	identityServing *identity.Serving,
 ) (*controller, error) {
 	c := &controller{
 		queue: workqueue.NewTypedRateLimitingQueueWithConfig(
@@ -103,6 +106,23 @@ func NewController(
 	}
 
 	logger := logging.WithReconciler(klog.Background(), ControllerName)
+
+	if identityServing.Enabled() {
+		c.acceptIdentity = acceptIdentityWith(identityServing)
+
+		// Whether a ClusterCachedResource may serve its identity depends on the other holders of that identity:
+		// an endpoint slice is reconciled when any of them changes.
+		identityResolver.Subscribe(func(identityHash string) {
+			resources, err := indexers.ByIndex[*cachev1alpha1.ClusterCachedResource](globalClusterCachedResourceClusterInformer.Informer().GetIndexer(), indexers.ClusterCachedResourceByIdentity, identityHash)
+			if err != nil {
+				utilruntime.HandleError(err)
+				return
+			}
+			for _, resource := range resources {
+				c.enqueueClusterCachedResource(resource, logger)
+			}
+		})
+	}
 
 	_, _ = clusterCachedResourceEndpointSliceClusterInformer.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
 		AddFunc: func(obj interface{}) {
@@ -170,6 +190,8 @@ type controller struct {
 	getAPIExport                                      func(path logicalcluster.Path, name string) (*apisv1alpha2.APIExport, error)
 	getPartition                                      func(cluster logicalcluster.Name, name string) (*topologyv1alpha1.Partition, error)
 	getClusterCachedResourceEndpointSlicesByPartition func(key string) ([]*cachev1alpha1.ClusterCachedResourceEndpointSlice, error)
+	// acceptIdentity is nil without the IdentityStatements feature gate.
+	acceptIdentity acceptIdentityFunc
 
 	clusterCachedResourceEndpointSliceClusterInformer cachev1alpha1informers.ClusterCachedResourceEndpointSliceClusterInformer
 	commit                                            CommitFunc

@@ -40,6 +40,7 @@ import (
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/rootapiserver"
 
 	"github.com/kcp-dev/kcp/pkg/authorization"
+	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/virtual/replication"
 	replicationauthorizer "github.com/kcp-dev/kcp/pkg/virtual/replication/authorizer"
@@ -70,6 +71,8 @@ func BuildVirtualWorkspace(
 	kubeClusterClient kcpkubernetesclientset.ClusterInterface,
 	localKcpInformers kcpinformers.SharedInformerFactory,
 	globalKcpInformers kcpinformers.SharedInformerFactory,
+	identityResolver *identity.Resolver,
+	identityServing *identity.Serving,
 ) ([]rootapiserver.NamedVirtualWorkspace, error) {
 	readyCh := make(chan struct{})
 
@@ -150,6 +153,8 @@ func BuildVirtualWorkspace(
 						export,
 					)
 				},
+				identityResolver,
+				identityServing,
 			)
 			if err != nil {
 				return nil, err

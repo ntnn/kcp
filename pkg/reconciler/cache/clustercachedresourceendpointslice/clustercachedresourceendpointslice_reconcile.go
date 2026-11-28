@@ -38,7 +38,7 @@ func (c *controller) reconcile(ctx context.Context, endpoints *cachev1alpha1.Clu
 		clusterCachedResourcePath = logicalcluster.From(endpoints).Path()
 	}
 
-	_, err := c.getClusterCachedResource(clusterCachedResourcePath, endpoints.Spec.ClusterCachedResource.Name)
+	clusterCachedResource, err := c.getClusterCachedResource(clusterCachedResourcePath, endpoints.Spec.ClusterCachedResource.Name)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			// Don't keep the endpoints if the ClusterCachedResource has been deleted.
@@ -65,6 +65,11 @@ func (c *controller) reconcile(ctx context.Context, endpoints *cachev1alpha1.Clu
 			endpoints.Spec.ClusterCachedResource.Name,
 		)
 		return err
+	}
+	if c.acceptIdentity != nil {
+		if accepted, err := c.reconcileIdentity(endpoints, clusterCachedResource, clusterCachedResourcePath); !accepted {
+			return err
+		}
 	}
 	conditions.MarkTrue(endpoints, cachev1alpha1.ClusterCachedResourceValid)
 

@@ -21,6 +21,7 @@ package v1alpha1
 import (
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 	corev1alpha1 "github.com/kcp-dev/sdk/client/applyconfiguration/core/v1alpha1"
+	identityv1alpha1 "github.com/kcp-dev/sdk/client/applyconfiguration/identity/v1alpha1"
 )
 
 // ClusterCachedResourceEndpointSliceStatusApplyConfiguration represents a declarative configuration of the ClusterCachedResourceEndpointSliceStatus type for use
@@ -36,6 +37,15 @@ type ClusterCachedResourceEndpointSliceStatusApplyConfiguration struct {
 	// when determining partition scope when deriving the endpoints. This is set by owning shard,
 	// and is used by follower shards to determine if its inscope or not.
 	ShardSelector *string `json:"shardSelector,omitempty"`
+	// identityHash is the hash of the identity of the ClusterCachedResource this endpoint slice accepted.
+	// A ClusterCachedResource with another identity is not served through this endpoint slice.
+	// It is set with the IdentityStatements feature gate only.
+	IdentityHash *string `json:"identityHash,omitempty"`
+	// identityPin is what this endpoint slice accepted of the identity of the ClusterCachedResource.
+	// A later state of the identity is accepted only when it extends the pin:
+	// the endpoint slice is not moved back to an older state of the identity or over to another master key chain.
+	// It is set with the IdentityStatements feature gate only.
+	IdentityPin *identityv1alpha1.PinApplyConfiguration `json:"identityPin,omitempty"`
 }
 
 // ClusterCachedResourceEndpointSliceStatusApplyConfiguration constructs a declarative configuration of the ClusterCachedResourceEndpointSliceStatus type for use with
@@ -70,5 +80,21 @@ func (b *ClusterCachedResourceEndpointSliceStatusApplyConfiguration) WithCluster
 // If called multiple times, the ShardSelector field is set to the value of the last call.
 func (b *ClusterCachedResourceEndpointSliceStatusApplyConfiguration) WithShardSelector(value string) *ClusterCachedResourceEndpointSliceStatusApplyConfiguration {
 	b.ShardSelector = &value
+	return b
+}
+
+// WithIdentityHash sets the IdentityHash field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the IdentityHash field is set to the value of the last call.
+func (b *ClusterCachedResourceEndpointSliceStatusApplyConfiguration) WithIdentityHash(value string) *ClusterCachedResourceEndpointSliceStatusApplyConfiguration {
+	b.IdentityHash = &value
+	return b
+}
+
+// WithIdentityPin sets the IdentityPin field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the IdentityPin field is set to the value of the last call.
+func (b *ClusterCachedResourceEndpointSliceStatusApplyConfiguration) WithIdentityPin(value *identityv1alpha1.PinApplyConfiguration) *ClusterCachedResourceEndpointSliceStatusApplyConfiguration {
+	b.IdentityPin = value
 	return b
 }

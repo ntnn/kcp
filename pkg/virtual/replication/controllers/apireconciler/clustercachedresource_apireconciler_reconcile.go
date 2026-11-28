@@ -18,6 +18,7 @@ package apireconciler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -32,6 +33,9 @@ import (
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/apidefinition"
 	dynamiccontext "github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/context"
+
+	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/kcp/pkg/identity/holders"
 )
 
 func findResourceSchemaByClusterCachedResourceEndpointSlice(
@@ -54,15 +58,15 @@ func (c *APIReconciler) reconcile(ctx context.Context, endpointSlice *cachev1alp
 	logger := klog.FromContext(ctx)
 
 	if endpointSlice == nil {
-		c.mutex.Lock()
-		defer c.mutex.Unlock()
-		delete(c.apiSets, apiDomainKey)
+		c.removeAPIDefinitions(apiDomainKey)
 		return nil
 	}
 
 	if !conditions.IsTrue(endpointSlice, cachev1alpha1.ClusterCachedResourceValid) ||
 		!conditions.IsTrue(endpointSlice, cachev1alpha1.APIExportValid) {
 		logger.V(2).Info("ClusterCachedResourceEndpointSlice not ready")
+		// A slice that was ready before must not go on serving, e.g. after its ClusterCachedResource lost its identity.
+		c.removeAPIDefinitions(apiDomainKey)
 		return nil
 	}
 
@@ -75,6 +79,16 @@ func (c *APIReconciler) reconcile(ctx context.Context, endpointSlice *cachev1alp
 	clusterCachedResource, err := c.getClusterCachedResourceByPath(clusterCachedResourcePath, endpointSlice.Spec.ClusterCachedResource.Name)
 	if err != nil {
 		logger.Error(err, "failed to get ClusterCachedResource for ClusterCachedResourceEndpointSlice")
+		return err
+	}
+
+	if err := c.checkIdentity(endpointSlice, clusterCachedResource); err != nil {
+		logger.Info("ClusterCachedResource is not served", "reason", err.Error())
+		c.removeAPIDefinitions(apiDomainKey)
+		if errors.Is(err, identity.ErrNotMember) || errors.Is(err, identity.ErrNeedsStatements) || errors.Is(err, identity.ErrPinned) {
+			// Reconciled again when a holder of the identity changes.
+			return nil
+		}
 		return err
 	}
 
@@ -142,6 +156,36 @@ func (c *APIReconciler) reconcile(ctx context.Context, endpointSlice *cachev1alp
 	defer c.mutex.Unlock()
 	c.apiSets[apiDomainKey] = apiSet
 	return nil
+}
+
+// removeAPIDefinitions stops serving the API domain.
+func (c *APIReconciler) removeAPIDefinitions(apiDomainKey dynamiccontext.APIDomainKey) {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	delete(c.apiSets, apiDomainKey)
+}
+
+// checkIdentityWith returns a function that returns nil when the ClusterCachedResource may be served through the endpoint slice:
+// it may serve its identity, and the identity is the one the slice accepted in a state that extends the pin of the slice.
+func checkIdentityWith(identityServing *identity.Serving) func(endpointSlice *cachev1alpha1.ClusterCachedResourceEndpointSlice, clusterCachedResource *cachev1alpha1.ClusterCachedResource) error {
+	return func(endpointSlice *cachev1alpha1.ClusterCachedResourceEndpointSlice, clusterCachedResource *cachev1alpha1.ClusterCachedResource) error {
+		holder := holders.ClusterCachedResource{ClusterCachedResource: clusterCachedResource}
+		if err := identityServing.Check(holder); err != nil {
+			return err
+		}
+		if !identityServing.Enabled() {
+			return nil
+		}
+		identityHash := clusterCachedResource.Status.IdentityHash
+		if accepted := endpointSlice.Status.IdentityHash; accepted != "" && accepted != identityHash {
+			return fmt.Errorf("endpoint slice accepted identity %q, the ClusterCachedResource has identity %q: %w", accepted, identityHash, identity.ErrPinned)
+		}
+		var pin *identity.Pin
+		if endpointSlice.Status.IdentityPin != nil {
+			pin = new(identity.PinFromAPI(*endpointSlice.Status.IdentityPin))
+		}
+		return identityServing.CheckBound(identityHash, holder.Reference(), pin)
+	}
 }
 
 type apiResourceSchemaApiDefinition struct {
