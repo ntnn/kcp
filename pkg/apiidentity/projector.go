@@ -38,8 +38,12 @@ import (
 	"github.com/kcp-dev/logicalcluster/v3"
 	adminv1alpha1 "github.com/kcp-dev/sdk/apis/admin/v1alpha1"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
+	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
 
+	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/kcp/pkg/identity/holder"
 	"github.com/kcp-dev/kcp/pkg/server/bootstrap"
 	"github.com/kcp-dev/kcp/pkg/tombstone"
 )
@@ -54,7 +58,14 @@ func IsCoreExport(export *apisv1alpha2.APIExport) bool {
 // The owner is the oldest export, by creation time, then cluster, then name,
 // so every reader of the same exports agrees on it; the others are holders.
 // It returns nil when no export holds the identity.
-func Project(hash string, exports []*apisv1alpha2.APIExport, isCore func(*apisv1alpha2.APIExport) bool) *adminv1alpha1.APIIdentity {
+//
+// With a platform log the key event log of the identity is verified, which is
+// what the KeyEventIdentities feature gate asks for: the holders are the members
+// the log makes them, the owner is the member the last event names first, and
+// the view carries whether the identity is valid and how its value is tied to
+// its log. An identity without a log on any export is projected as without a
+// platform log.
+func Project(hash string, exports []*apisv1alpha2.APIExport, isCore func(*apisv1alpha2.APIExport) bool, platform *identity.Platform) *adminv1alpha1.APIIdentity {
 	if len(exports) == 0 {
 		return nil
 	}
@@ -69,7 +80,12 @@ func Project(hash string, exports []*apisv1alpha2.APIExport, isCore func(*apisv1
 		return sorted[i].Name < sorted[j].Name
 	})
 
-	owner := sorted[0]
+	owner, others := sorted[0], sorted[1:]
+	resolution := resolve(hash, sorted, platform)
+	if resolution != nil {
+		owner, others = ownerAndMembers(*resolution, sorted)
+	}
+
 	ownerRef := reference(owner)
 	core := isCore != nil && isCore(owner)
 	entry := &adminv1alpha1.APIIdentity{
@@ -81,13 +97,79 @@ func Project(hash string, exports []*apisv1alpha2.APIExport, isCore func(*apisv1
 		},
 		Status: adminv1alpha1.APIIdentityStatus{Owner: ownerRef, Core: core},
 	}
-	for _, holder := range sorted[1:] {
+	for _, holder := range others {
 		entry.Status.Holders = append(entry.Status.Holders, adminv1alpha1.Holder{ExportReference: reference(holder), Since: holder.CreationTimestamp})
 	}
 	if len(entry.Status.Holders) > 0 {
 		conditions.MarkTrue(entry, adminv1alpha1.APIIdentityShared)
 	}
+	if resolution != nil {
+		markValidity(entry, *resolution)
+	}
 	return entry
+}
+
+// resolve verifies the key event log of the identity as the exports store it.
+// It returns nil without a platform log and for an identity without a log.
+func resolve(hash string, exports []*apisv1alpha2.APIExport, platform *identity.Platform) *identity.Resolution {
+	if platform == nil {
+		return nil
+	}
+	holders := make([]identity.Holder, 0, len(exports))
+	for _, export := range exports {
+		holders = append(holders, holder.ForAPIExport(export))
+	}
+	resolution := identity.ResolveHolders(hash, holders, *platform)
+	if resolution.Unlogged {
+		return nil
+	}
+	return &resolution
+}
+
+// ownerAndMembers picks the owner and the other holders of an identity with a log
+// from the exports, which are sorted oldest first. The owner is the member the last
+// event names first: the one that acts on its spec. The other holders are the
+// remaining members. An identity nobody serves keeps its oldest export as owner,
+// so that the view still has an entry to say that it is not valid.
+func ownerAndMembers(resolution identity.Resolution, exports []*apisv1alpha2.APIExport) (*apisv1alpha2.APIExport, []*apisv1alpha2.APIExport) {
+	var members []*apisv1alpha2.APIExport
+	for _, export := range exports {
+		if resolution.IsMember(holder.ForAPIExport(export).Reference()) {
+			members = append(members, export)
+		}
+	}
+	if len(members) == 0 {
+		return exports[0], nil
+	}
+
+	first := 0
+	if named := resolution.State.Members; len(named) > 0 {
+		for index, member := range members {
+			if holder.ForAPIExport(member).Reference() == named[0] {
+				first = index
+			}
+		}
+	}
+	owner := members[first]
+	return owner, append(members[:first:first], members[first+1:]...)
+}
+
+// markValidity records on the view whether the identity may be served
+// and how its value is tied to its log.
+func markValidity(entry *adminv1alpha1.APIIdentity, resolution identity.Resolution) {
+	switch {
+	case resolution.Err != nil:
+		conditions.MarkFalse(entry, adminv1alpha1.APIIdentityValid, identityv1alpha1.LogInvalidReason,
+			conditionsv1alpha1.ConditionSeverityError, "%v", resolution.Err)
+		return
+	case !resolution.State.Valid():
+		conditions.MarkFalse(entry, adminv1alpha1.APIIdentityValid, identityv1alpha1.ForkedReason,
+			conditionsv1alpha1.ConditionSeverityError,
+			"the log holds competing events after position %d; a recovery sealed in the platform log is needed", resolution.State.Sequence)
+	default:
+		conditions.MarkTrue(entry, adminv1alpha1.APIIdentityValid)
+	}
+	entry.Status.LogStatus = identityv1alpha1.LogStatus(resolution.State.Kind)
 }
 
 func reference(export *apisv1alpha2.APIExport) adminv1alpha1.ExportReference {
@@ -102,6 +184,9 @@ func reference(export *apisv1alpha2.APIExport) adminv1alpha1.ExportReference {
 // relist, like a watch on an apiserver.
 type Projector struct {
 	isCore func(*apisv1alpha2.APIExport) bool
+	// platform returns the platform log key event logs are verified against.
+	// It is nil without the KeyEventIdentities feature gate.
+	platform func() identity.Platform
 
 	lock     sync.RWMutex
 	exports  map[string]map[string]*apisv1alpha2.APIExport // identity hash -> cluster|name -> export
@@ -123,10 +208,12 @@ type event struct {
 }
 
 // NewProjector creates a projector. isCore tells which exports are the core
-// ones of the installation; IsCoreExport is the usual choice.
-func NewProjector(isCore func(*apisv1alpha2.APIExport) bool) *Projector {
+// ones of the installation; IsCoreExport is the usual choice. platform returns
+// the platform log to verify key event logs against; nil projects without them.
+func NewProjector(isCore func(*apisv1alpha2.APIExport) bool, platform func() identity.Platform) *Projector {
 	return &Projector{
 		isCore:   isCore,
+		platform: platform,
 		exports:  map[string]map[string]*apisv1alpha2.APIExport{},
 		entries:  map[string]*adminv1alpha1.APIIdentity{},
 		watchers: map[*watcher]struct{}{},
@@ -193,7 +280,12 @@ func (p *Projector) reproject(hash string) {
 	for _, export := range p.exports[hash] {
 		exports = append(exports, export)
 	}
-	next := Project(hash, exports, p.isCore)
+	var platform *identity.Platform
+	if p.platform != nil {
+		current := p.platform()
+		platform = &current
+	}
+	next := Project(hash, exports, p.isCore, platform)
 	prev := p.entries[hash]
 
 	switch {

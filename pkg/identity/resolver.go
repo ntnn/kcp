@@ -136,7 +136,7 @@ func (resolver *Resolver) Resolve(hash string) (Resolution, error) {
 		return known.resolution, nil
 	}
 
-	resolution := resolve(hash, holders, platform)
+	resolution := ResolveHolders(hash, holders, platform)
 
 	resolver.mu.Lock()
 	defer resolver.mu.Unlock()
@@ -172,7 +172,10 @@ func (resolver *Resolver) holders(hash string) ([]Holder, error) {
 	return holders, nil
 }
 
-func resolve(hash string, holders []Holder, platform Platform) Resolution {
+// ResolveHolders returns the verified state of the identity hash from the holders given.
+// It is what Resolve computes, for a caller that keeps track of the holders itself.
+// Holders whose status claims another hash must be left out by the caller.
+func ResolveHolders(hash string, holders []Holder, platform Platform) Resolution {
 	resolution := Resolution{
 		Hash:   hash,
 		stored: map[HolderReference]map[string]bool{},

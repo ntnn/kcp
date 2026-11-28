@@ -21,6 +21,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
 )
@@ -95,12 +96,16 @@ type APIIdentityStatus struct {
 	// oldest one holding it. When it is deleted the oldest holder succeeds
 	// it; an identity no APIExport holds any more has no entry.
 	//
+	// For an identity with a key event log the owner is the APIExport the last
+	// event of the log names first, the one with authority over the identity.
+	//
 	// +required
 	Owner ExportReference `json:"owner"`
 
 	// holders lists the APIExports, other than the owner, that serve the
 	// identity: those whose identity secret carries the same key, oldest
-	// first.
+	// first. For an identity with a key event log these are the members
+	// the log makes them.
 	//
 	// +optional
 	// +listType=map
@@ -113,6 +118,12 @@ type APIIdentityStatus struct {
 	//
 	// +optional
 	Core bool `json:"core,omitempty"`
+
+	// logStatus tells how the identity value is tied to the key event log of
+	// the identity. It is empty for an identity without a log.
+	//
+	// +optional
+	LogStatus identityv1alpha1.LogStatus `json:"logStatus,omitempty"`
 
 	// conditions is a list of conditions that apply to the identity.
 	//
@@ -144,6 +155,11 @@ func Labels(owner ExportReference, core bool) map[string]string {
 const (
 	// APIIdentityShared is True while holders is non-empty.
 	APIIdentityShared conditionsv1alpha1.ConditionType = "Shared"
+
+	// APIIdentityValid tells whether the identity may be served. It is set for
+	// an identity with a key event log and False while the log does not verify
+	// or holds competing events.
+	APIIdentityValid conditionsv1alpha1.ConditionType = "Valid"
 )
 
 func (in *APIIdentity) SetConditions(c conditionsv1alpha1.Conditions) {

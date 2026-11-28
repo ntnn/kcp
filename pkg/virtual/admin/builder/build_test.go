@@ -428,7 +428,7 @@ func TestMutableFieldUpdate(t *testing.T) {
 func TestProjectedViewServesTheProjector(t *testing.T) {
 	t.Parallel()
 	const hash = "abc"
-	projector := apiidentity.NewProjector(apiidentity.IsCoreExport)
+	projector := apiidentity.NewProjector(apiidentity.IsCoreExport, nil)
 	projector.OnAdd(&apisv1alpha2.APIExport{
 		ObjectMeta: metav1.ObjectMeta{Name: "widgets", Annotations: map[string]string{logicalcluster.AnnotationKey: "org"}},
 		Status:     apisv1alpha2.APIExportStatus{IdentityHash: hash},

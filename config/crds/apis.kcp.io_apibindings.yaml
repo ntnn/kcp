@@ -251,6 +251,33 @@ spec:
                       description: group is the group of the bound API. Empty string
                         for the core API group.
                       type: string
+                    identityPin:
+                      description: |-
+                        identityPin is the last state of the identity of the bound API this binding
+                        accepted. The binding only follows a log of the identity that extends the pin,
+                        or one a recovery sealed in the platform log superseded it with. It is set
+                        with the KeyEventIdentities feature gate.
+                      properties:
+                        digest:
+                          description: digest is the digest of the last event accepted.
+                          pattern: ^[a-f0-9]{64}$
+                          type: string
+                        platformSequence:
+                          description: |-
+                            platformSequence is the position in the platform log of the seal
+                            of the last recovery accepted. It is zero without one.
+                          format: int64
+                          minimum: 0
+                          type: integer
+                        sequence:
+                          description: sequence is the position of the last event
+                            accepted.
+                          format: int64
+                          minimum: 0
+                          type: integer
+                      required:
+                      - digest
+                      type: object
                     resource:
                       description: |-
                         resource is the resource of the bound API.
@@ -907,6 +934,33 @@ spec:
                       description: group is the group of the bound API. Empty string
                         for the core API group.
                       type: string
+                    identityPin:
+                      description: |-
+                        identityPin is the last state of the identity of the bound API this binding
+                        accepted. The binding only follows a log of the identity that extends the pin,
+                        or one a recovery sealed in the platform log superseded it with. It is set
+                        with the KeyEventIdentities feature gate.
+                      properties:
+                        digest:
+                          description: digest is the digest of the last event accepted.
+                          pattern: ^[a-f0-9]{64}$
+                          type: string
+                        platformSequence:
+                          description: |-
+                            platformSequence is the position in the platform log of the seal
+                            of the last recovery accepted. It is zero without one.
+                          format: int64
+                          minimum: 0
+                          type: integer
+                        sequence:
+                          description: sequence is the position of the last event
+                            accepted.
+                          format: int64
+                          minimum: 0
+                          type: integer
+                      required:
+                      - digest
+                      type: object
                     resource:
                       description: |-
                         resource is the resource of the bound API.

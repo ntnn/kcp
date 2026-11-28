@@ -28,6 +28,8 @@ import (
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/rootapiserver"
 
 	"github.com/kcp-dev/kcp/pkg/apiidentity"
+	kcpfeatures "github.com/kcp-dev/kcp/pkg/features"
+	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/pkg/virtual/admin"
 	"github.com/kcp-dev/kcp/pkg/virtual/admin/builder"
 )
@@ -59,7 +61,12 @@ func (o *Admin) NewAdmin(
 
 	// the identity view follows the APIExports of every shard, replicated
 	// to the cache server.
-	identities := apiidentity.NewProjector(apiidentity.IsCoreExport)
+	// With key event identities the view verifies the logs it is computed from.
+	var platform func() identity.Platform
+	if kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.KeyEventIdentities) {
+		platform = func() identity.Platform { return identity.Platform{} }
+	}
+	identities := apiidentity.NewProjector(apiidentity.IsCoreExport, platform)
 	registration, err := cachedKcpInformers.Apis().V1alpha2().APIExports().Informer().AddEventHandler(identities)
 	if err != nil {
 		return nil, err

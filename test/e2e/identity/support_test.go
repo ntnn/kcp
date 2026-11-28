@@ -19,6 +19,7 @@ package identity
 import (
 	"embed"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -27,6 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -37,12 +39,14 @@ import (
 	kcpdynamic "github.com/kcp-dev/client-go/dynamic"
 	kcpkubernetesclientset "github.com/kcp-dev/client-go/kubernetes"
 	"github.com/kcp-dev/logicalcluster/v3"
+	adminv1alpha1 "github.com/kcp-dev/sdk/apis/admin/v1alpha1"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	"github.com/kcp-dev/sdk/apis/core"
 	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	tenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
+	kcpversionedclientset "github.com/kcp-dev/sdk/client/clientset/versioned"
 	kcpclientset "github.com/kcp-dev/sdk/client/clientset/versioned/cluster"
 	kcptesting "github.com/kcp-dev/sdk/testing"
 	kcptestinghelpers "github.com/kcp-dev/sdk/testing/helpers"
@@ -208,6 +212,84 @@ func (c clients) binding(t *testing.T, consumer logicalcluster.Path, name string
 		}
 		found = binding
 		return check(binding)
+	}, wait.ForeverTestTimeout, pollInterval)
+	return found
+}
+
+// shardAdmin returns the clients of system:masters on the shard the workspace lives on.
+// They write what no user can, the status of an APIExport: the tests use them for
+// what an attacker with write access below the API does.
+func (c clients) shardAdmin(t *testing.T, workspace *tenancyv1alpha1.Workspace) clients {
+	t.Helper()
+	shard := kcptesting.WorkspaceShardOrDie(t, c.cfg, workspace)
+	return newClientsFor(t, c.server, c.server.ShardSystemMasterBaseConfig(t, shard.Name))
+}
+
+// copySecret copies the identity secret of the APIExport name from one workspace to another.
+func (c clients) copySecret(t *testing.T, from, to logicalcluster.Path, name string) *corev1.Secret {
+	t.Helper()
+	secret := c.secret(t, from, name)
+	_, err := c.kube.Cluster(to).CoreV1().Namespaces().Create(t.Context(), &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{Name: secretNamespace},
+	}, metav1.CreateOptions{})
+	require.True(t, err == nil || apierrors.IsAlreadyExists(err), "creating namespace %s: %v", secretNamespace, err)
+	_, err = c.kube.Cluster(to).CoreV1().Secrets(secretNamespace).Create(t.Context(), &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: name},
+		Data:       secret.Data,
+	}, metav1.CreateOptions{})
+	require.NoError(t, err)
+	return secret
+}
+
+// withSecret makes an APIExport reference the identity secret named like itself.
+func withSecret(export *apisv1alpha2.APIExport) {
+	export.Spec.Identity = &apisv1alpha2.Identity{
+		SecretRef: &corev1.SecretReference{
+			Namespace: secretNamespace,
+			Name:      export.Name,
+		},
+	}
+}
+
+// setLog writes events into the status of the APIExport name in the logical cluster,
+// as only system:masters can. A shard is asked by logical cluster name, it does not
+// resolve workspace paths.
+func (c clients) setLog(t *testing.T, clusterName, name string, events []identity.Event) {
+	t.Helper()
+	cluster := logicalcluster.NewPath(clusterName)
+	kcptestinghelpers.Eventually(t, func() (bool, string) {
+		export, err := c.kcp.Cluster(cluster).ApisV1alpha2().APIExports().Get(t.Context(), name, metav1.GetOptions{})
+		if err != nil {
+			return false, err.Error()
+		}
+		if export.Status.Identity == nil {
+			export.Status.Identity = &identityv1alpha1.HolderStatus{}
+		}
+		export.Status.Identity.Log = identity.EventsToAPI(events)
+		_, err = c.kcp.Cluster(cluster).ApisV1alpha2().APIExports().UpdateStatus(t.Context(), export, metav1.UpdateOptions{})
+		return err == nil, fmt.Sprintf("writing the status: %v", err)
+	}, wait.ForeverTestTimeout, pollInterval)
+}
+
+// adminView returns the view of an identity in the Admin workspace once check accepts it.
+func (c clients) adminView(t *testing.T, hash string, check func(*adminv1alpha1.APIIdentity) (bool, string)) *adminv1alpha1.APIIdentity {
+	t.Helper()
+	vwCfg := rest.CopyConfig(c.server.BaseConfig(t))
+	vwURL, err := url.Parse(vwCfg.Host)
+	require.NoError(t, err)
+	vwURL.Path = "/services/admin"
+	vwCfg.Host = vwURL.String()
+	client, err := kcpversionedclientset.NewForConfig(vwCfg)
+	require.NoError(t, err)
+
+	var found *adminv1alpha1.APIIdentity
+	kcptestinghelpers.Eventually(t, func() (bool, string) {
+		entry, err := client.AdminV1alpha1().APIIdentities().Get(t.Context(), hash, metav1.GetOptions{})
+		if err != nil {
+			return false, err.Error()
+		}
+		found = entry
+		return check(entry)
 	}, wait.ForeverTestTimeout, pollInterval)
 	return found
 }

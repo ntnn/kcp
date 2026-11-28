@@ -60,6 +60,10 @@ const (
 	// the log does not verify.
 	LogInvalidReason = "IdentityLogInvalid"
 
+	// PinRefusedReason is a reason of a false APIExportValid condition of an APIBinding:
+	// the log of the identity of the APIExport does not extend what the binding pinned.
+	PinRefusedReason = "IdentityLogDoesNotExtendPin"
+
 	// KeyAvailable tells whether the secret of the holder has the key
 	// a requested rotation or handover needs.
 	KeyAvailable conditionsv1alpha1.ConditionType = "IdentityKeyAvailable"

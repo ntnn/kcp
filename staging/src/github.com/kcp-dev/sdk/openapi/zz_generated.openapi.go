@@ -349,7 +349,7 @@ func schema_sdk_apis_admin_v1alpha1_APIIdentityStatus(ref common.ReferenceCallba
 				Properties: map[string]spec.Schema{
 					"owner": {
 						SchemaProps: spec.SchemaProps{
-							Description: "owner is the APIExport that holds the identity authoritatively: the oldest one holding it. When it is deleted the oldest holder succeeds it; an identity no APIExport holds any more has no entry.",
+							Description: "owner is the APIExport that holds the identity authoritatively: the oldest one holding it. When it is deleted the oldest holder succeeds it; an identity no APIExport holds any more has no entry.\n\nFor an identity with a key event log the owner is the APIExport the last event of the log names first, the one with authority over the identity.",
 							Default:     map[string]interface{}{},
 							Ref:         ref(v1alpha1.ExportReference{}.OpenAPIModelName()),
 						},
@@ -365,7 +365,7 @@ func schema_sdk_apis_admin_v1alpha1_APIIdentityStatus(ref common.ReferenceCallba
 							},
 						},
 						SchemaProps: spec.SchemaProps{
-							Description: "holders lists the APIExports, other than the owner, that serve the identity: those whose identity secret carries the same key, oldest first.",
+							Description: "holders lists the APIExports, other than the owner, that serve the identity: those whose identity secret carries the same key, oldest first. For an identity with a key event log these are the members the log makes them.",
 							Type:        []string{"array"},
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
@@ -380,6 +380,13 @@ func schema_sdk_apis_admin_v1alpha1_APIIdentityStatus(ref common.ReferenceCallba
 						SchemaProps: spec.SchemaProps{
 							Description: "core is true for the identities of the core APIExports in the root workspace, which every shard needs before it can serve.",
 							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
+					"logStatus": {
+						SchemaProps: spec.SchemaProps{
+							Description: "logStatus tells how the identity value is tied to the key event log of the identity. It is empty for an identity without a log.",
+							Type:        []string{"string"},
 							Format:      "",
 						},
 					},
@@ -1755,12 +1762,18 @@ func schema_sdk_apis_apis_v1alpha1_BoundAPIResource(ref common.ReferenceCallback
 							},
 						},
 					},
+					"identityPin": {
+						SchemaProps: spec.SchemaProps{
+							Description: "identityPin is the last state of the identity of the bound API this binding accepted. The binding only follows a log of the identity that extends the pin, or one a recovery sealed in the platform log superseded it with. It is set with the KeyEventIdentities feature gate.",
+							Ref:         ref(identityv1alpha1.Pin{}.OpenAPIModelName()),
+						},
+					},
 				},
 				Required: []string{"group", "resource", "schema"},
 			},
 		},
 		Dependencies: []string{
-			apisv1alpha1.BoundAPIResourceSchema{}.OpenAPIModelName()},
+			apisv1alpha1.BoundAPIResourceSchema{}.OpenAPIModelName(), identityv1alpha1.Pin{}.OpenAPIModelName()},
 	}
 }
 
@@ -2791,12 +2804,18 @@ func schema_sdk_apis_apis_v1alpha2_BoundAPIResource(ref common.ReferenceCallback
 							},
 						},
 					},
+					"identityPin": {
+						SchemaProps: spec.SchemaProps{
+							Description: "identityPin is the last state of the identity of the bound API this binding accepted. The binding only follows a log of the identity that extends the pin, or one a recovery sealed in the platform log superseded it with. It is set with the KeyEventIdentities feature gate.",
+							Ref:         ref(identityv1alpha1.Pin{}.OpenAPIModelName()),
+						},
+					},
 				},
 				Required: []string{"group", "resource", "schema"},
 			},
 		},
 		Dependencies: []string{
-			v1alpha2.BoundAPIResourceSchema{}.OpenAPIModelName()},
+			v1alpha2.BoundAPIResourceSchema{}.OpenAPIModelName(), identityv1alpha1.Pin{}.OpenAPIModelName()},
 	}
 }
 

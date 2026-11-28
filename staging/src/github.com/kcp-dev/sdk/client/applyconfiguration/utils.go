@@ -232,6 +232,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &applyconfigurationidentityv1alpha1.HolderStatusApplyConfiguration{}
 	case identityv1alpha1.SchemeGroupVersion.WithKind("InceptionEvent"):
 		return &applyconfigurationidentityv1alpha1.InceptionEventApplyConfiguration{}
+	case identityv1alpha1.SchemeGroupVersion.WithKind("Pin"):
+		return &applyconfigurationidentityv1alpha1.PinApplyConfiguration{}
 	case identityv1alpha1.SchemeGroupVersion.WithKind("RecoveryEvent"):
 		return &applyconfigurationidentityv1alpha1.RecoveryEventApplyConfiguration{}
 	case identityv1alpha1.SchemeGroupVersion.WithKind("RotateEvent"):

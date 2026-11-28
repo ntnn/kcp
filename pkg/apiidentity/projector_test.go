@@ -65,7 +65,7 @@ func TestProject(t *testing.T) {
 
 	t.Run("no exports, no entry", func(t *testing.T) {
 		t.Parallel()
-		require.Nil(t, Project(hashA, nil, IsCoreExport))
+		require.Nil(t, Project(hashA, nil, IsCoreExport, nil))
 	})
 
 	t.Run("the oldest export owns, the others hold, in age order", func(t *testing.T) {
@@ -74,7 +74,7 @@ func TestProject(t *testing.T) {
 			export("ws-c", "wildwest", hashA, 5),
 			export("ws-a", "wildwest", hashA, 1),
 			export("ws-b", "wildwest", hashA, 3),
-		}, IsCoreExport)
+		}, IsCoreExport, nil)
 		require.Equal(t, hashA, entry.Name)
 		require.Equal(t, ref("ws-a", "wildwest"), entry.Status.Owner)
 		require.Equal(t, []adminv1alpha1.Holder{
@@ -93,23 +93,23 @@ func TestProject(t *testing.T) {
 			export("ws-b", "a", hashA, 1),
 			export("ws-a", "z", hashA, 1),
 			export("ws-a", "b", hashA, 1),
-		}, IsCoreExport)
+		}, IsCoreExport, nil)
 		require.Equal(t, ref("ws-a", "b"), entry.Status.Owner)
 	})
 
 	t.Run("a sole holder is not shared", func(t *testing.T) {
 		t.Parallel()
-		entry := Project(hashA, []*apisv1alpha2.APIExport{export("ws-a", "wildwest", hashA, 1)}, IsCoreExport)
+		entry := Project(hashA, []*apisv1alpha2.APIExport{export("ws-a", "wildwest", hashA, 1)}, IsCoreExport, nil)
 		require.Empty(t, entry.Status.Holders)
 		require.Nil(t, conditions.Get(entry, adminv1alpha1.APIIdentityShared))
 	})
 
 	t.Run("the core exports of root are core", func(t *testing.T) {
 		t.Parallel()
-		entry := Project(hashA, []*apisv1alpha2.APIExport{export("root", "tenancy.kcp.io", hashA, 1)}, IsCoreExport)
+		entry := Project(hashA, []*apisv1alpha2.APIExport{export("root", "tenancy.kcp.io", hashA, 1)}, IsCoreExport, nil)
 		require.True(t, entry.Status.Core)
 		require.Equal(t, "true", entry.Labels[adminv1alpha1.APIIdentityCoreLabel])
-		require.False(t, Project(hashA, []*apisv1alpha2.APIExport{export("org", "tenancy.kcp.io", hashA, 1)}, IsCoreExport).Status.Core)
+		require.False(t, Project(hashA, []*apisv1alpha2.APIExport{export("org", "tenancy.kcp.io", hashA, 1)}, IsCoreExport, nil).Status.Core)
 	})
 }
 
@@ -127,7 +127,7 @@ func (r *recorder) record(typ string, obj interface{}) {
 
 func TestProjectorFollowsExports(t *testing.T) {
 	t.Parallel()
-	p := NewProjector(IsCoreExport)
+	p := NewProjector(IsCoreExport, nil)
 	rec := &recorder{}
 	p.AddEventHandler(rec)
 
@@ -170,7 +170,7 @@ func TestProjectorFollowsExports(t *testing.T) {
 
 func TestProjectorListAndSelectors(t *testing.T) {
 	t.Parallel()
-	p := NewProjector(IsCoreExport)
+	p := NewProjector(IsCoreExport, nil)
 	p.OnAdd(export("root", "tenancy.kcp.io", hashA, 1), true)
 	p.OnAdd(export("org", "widgets", hashB, 1), true)
 
@@ -209,7 +209,7 @@ func TestProjectorWatch(t *testing.T) {
 
 	t.Run("from now delivers only changes", func(t *testing.T) {
 		t.Parallel()
-		p := NewProjector(IsCoreExport)
+		p := NewProjector(IsCoreExport, nil)
 		p.OnAdd(export("ws-a", "wildwest", hashA, 1), true)
 		w, err := p.Watch(nil, WatchOptions{})
 		require.NoError(t, err)
@@ -223,7 +223,7 @@ func TestProjectorWatch(t *testing.T) {
 
 	t.Run("watch-list sends the entries, a bookmark, then changes", func(t *testing.T) {
 		t.Parallel()
-		p := NewProjector(IsCoreExport)
+		p := NewProjector(IsCoreExport, nil)
 		p.OnAdd(export("ws-a", "wildwest", hashA, 1), true)
 		w, err := p.Watch(nil, WatchOptions{SendInitialEvents: true, AllowWatchBookmarks: true})
 		require.NoError(t, err)
@@ -242,7 +242,7 @@ func TestProjectorWatch(t *testing.T) {
 
 	t.Run("resuming from a version replays what followed", func(t *testing.T) {
 		t.Parallel()
-		p := NewProjector(IsCoreExport)
+		p := NewProjector(IsCoreExport, nil)
 		p.OnAdd(export("ws-a", "wildwest", hashA, 1), true)
 		rv := p.ResourceVersion()
 		p.OnAdd(export("org", "widgets", hashB, 1), true)
@@ -257,7 +257,7 @@ func TestProjectorWatch(t *testing.T) {
 
 	t.Run("a version from the future is expired", func(t *testing.T) {
 		t.Parallel()
-		p := NewProjector(IsCoreExport)
+		p := NewProjector(IsCoreExport, nil)
 		w, err := p.Watch(nil, WatchOptions{ResourceVersion: "42"})
 		require.NoError(t, err)
 		ev := next(t, w)
@@ -269,7 +269,7 @@ func TestProjectorWatch(t *testing.T) {
 
 	t.Run("a version older than the history is expired", func(t *testing.T) {
 		t.Parallel()
-		p := NewProjector(IsCoreExport)
+		p := NewProjector(IsCoreExport, nil)
 		for range historyLength + 5 {
 			p.OnAdd(export("ws-a", "wildwest", hashA, 1), true)
 			p.OnDelete(export("ws-a", "wildwest", hashA, 1))
@@ -281,7 +281,7 @@ func TestProjectorWatch(t *testing.T) {
 
 	t.Run("a selector filters the stream", func(t *testing.T) {
 		t.Parallel()
-		p := NewProjector(IsCoreExport)
+		p := NewProjector(IsCoreExport, nil)
 		w, err := p.Watch(labels.SelectorFromSet(labels.Set{adminv1alpha1.APIIdentityCoreLabel: "true"}), WatchOptions{})
 		require.NoError(t, err)
 		t.Cleanup(w.Stop)
@@ -294,7 +294,7 @@ func TestProjectorWatch(t *testing.T) {
 
 	t.Run("stop ends the stream", func(t *testing.T) {
 		t.Parallel()
-		p := NewProjector(IsCoreExport)
+		p := NewProjector(IsCoreExport, nil)
 		w, err := p.Watch(nil, WatchOptions{})
 		require.NoError(t, err)
 		w.Stop()

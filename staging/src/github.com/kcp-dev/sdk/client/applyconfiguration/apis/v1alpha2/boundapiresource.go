@@ -18,6 +18,10 @@ limitations under the License.
 
 package v1alpha2
 
+import (
+	v1alpha1 "github.com/kcp-dev/sdk/client/applyconfiguration/identity/v1alpha1"
+)
+
 // BoundAPIResourceApplyConfiguration represents a declarative configuration of the BoundAPIResource type for use
 // with apply.
 //
@@ -39,6 +43,11 @@ type BoundAPIResourceApplyConfiguration struct {
 	//
 	// Versions may not be removed while they exist in this list.
 	StorageVersions []string `json:"storageVersions,omitempty"`
+	// identityPin is the last state of the identity of the bound API this binding
+	// accepted. The binding only follows a log of the identity that extends the pin,
+	// or one a recovery sealed in the platform log superseded it with. It is set
+	// with the KeyEventIdentities feature gate.
+	IdentityPin *v1alpha1.PinApplyConfiguration `json:"identityPin,omitempty"`
 }
 
 // BoundAPIResourceApplyConfiguration constructs a declarative configuration of the BoundAPIResource type for use with
@@ -78,5 +87,13 @@ func (b *BoundAPIResourceApplyConfiguration) WithStorageVersions(values ...strin
 	for i := range values {
 		b.StorageVersions = append(b.StorageVersions, values[i])
 	}
+	return b
+}
+
+// WithIdentityPin sets the IdentityPin field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the IdentityPin field is set to the value of the last call.
+func (b *BoundAPIResourceApplyConfiguration) WithIdentityPin(value *v1alpha1.PinApplyConfiguration) *BoundAPIResourceApplyConfiguration {
+	b.IdentityPin = value
 	return b
 }

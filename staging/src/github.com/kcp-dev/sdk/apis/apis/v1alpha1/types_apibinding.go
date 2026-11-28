@@ -19,6 +19,7 @@ package v1alpha1
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 )
 
@@ -279,6 +280,14 @@ type BoundAPIResource struct {
 	// +optional
 	// +listType=set
 	StorageVersions []string `json:"storageVersions,omitempty"`
+
+	// identityPin is the last state of the identity of the bound API this binding
+	// accepted. The binding only follows a log of the identity that extends the pin,
+	// or one a recovery sealed in the platform log superseded it with. It is set
+	// with the KeyEventIdentities feature gate.
+	//
+	// +optional
+	IdentityPin *identityv1alpha1.Pin `json:"identityPin,omitempty"`
 }
 
 // BoundAPIResourceSchema is a reference to an APIResourceSchema.

@@ -19,6 +19,7 @@ limitations under the License.
 package v1alpha1
 
 import (
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 )
 
@@ -31,14 +32,21 @@ type APIIdentityStatusApplyConfiguration struct {
 	// owner is the APIExport that holds the identity authoritatively: the
 	// oldest one holding it. When it is deleted the oldest holder succeeds
 	// it; an identity no APIExport holds any more has no entry.
+	//
+	// For an identity with a key event log the owner is the APIExport the last
+	// event of the log names first, the one with authority over the identity.
 	Owner *ExportReferenceApplyConfiguration `json:"owner,omitempty"`
 	// holders lists the APIExports, other than the owner, that serve the
 	// identity: those whose identity secret carries the same key, oldest
-	// first.
+	// first. For an identity with a key event log these are the members
+	// the log makes them.
 	Holders []HolderApplyConfiguration `json:"holders,omitempty"`
 	// core is true for the identities of the core APIExports in the root
 	// workspace, which every shard needs before it can serve.
 	Core *bool `json:"core,omitempty"`
+	// logStatus tells how the identity value is tied to the key event log of
+	// the identity. It is empty for an identity without a log.
+	LogStatus *identityv1alpha1.LogStatus `json:"logStatus,omitempty"`
 	// conditions is a list of conditions that apply to the identity.
 	Conditions *conditionsv1alpha1.Conditions `json:"conditions,omitempty"`
 }
@@ -75,6 +83,14 @@ func (b *APIIdentityStatusApplyConfiguration) WithHolders(values ...*HolderApply
 // If called multiple times, the Core field is set to the value of the last call.
 func (b *APIIdentityStatusApplyConfiguration) WithCore(value bool) *APIIdentityStatusApplyConfiguration {
 	b.Core = &value
+	return b
+}
+
+// WithLogStatus sets the LogStatus field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the LogStatus field is set to the value of the last call.
+func (b *APIIdentityStatusApplyConfiguration) WithLogStatus(value identityv1alpha1.LogStatus) *APIIdentityStatusApplyConfiguration {
+	b.LogStatus = &value
 	return b
 }
 
