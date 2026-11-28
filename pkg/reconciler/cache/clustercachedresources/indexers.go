@@ -17,10 +17,14 @@ limitations under the License.
 package clustercachedresources
 
 import (
+	"fmt"
+
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/kcp-dev/logicalcluster/v3"
 	cachev1alpha1 "github.com/kcp-dev/sdk/apis/cache/v1alpha1"
+
+	"github.com/kcp-dev/kcp/pkg/identity/holder"
 )
 
 const (
@@ -31,7 +35,25 @@ const (
 	ByIdentityAndGroupResource = "kcp-byIdentityAndGroupResource"
 
 	ByGroupResource = "kcp-byGroupResource"
+
+	// byIdentityInterest is the name for the index of the ClusterCachedResources that
+	// must be reconciled when the log of an identity changes.
+	byIdentityInterest = "kcp-byIdentityInterest"
 )
+
+// indexByIdentityInterest indexes a ClusterCachedResource by the identity it holds and
+// the identity it joins. It selects what to reconcile and proves nothing about either.
+func indexByIdentityInterest(obj any) ([]string, error) {
+	clusterCachedResource, ok := obj.(*cachev1alpha1.ClusterCachedResource)
+	if !ok {
+		return []string{}, fmt.Errorf("obj %T is not a ClusterCachedResource", obj)
+	}
+	hashes := holder.Interest(holder.ForClusterCachedResource(clusterCachedResource))
+	if hashes == nil {
+		return []string{}, nil
+	}
+	return hashes, nil
+}
 
 // IndexByShardAndLogicalClusterAndNamespace is an index function that indexes by an object's gvr and logical cluster.
 func IndexByGVRAndLogicalCluster(obj interface{}) ([]string, error) {

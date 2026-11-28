@@ -19,6 +19,7 @@ package clustercachedresourceendpointslice
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -45,7 +46,9 @@ import (
 	apisv1alpha2informers "github.com/kcp-dev/sdk/client/informers/externalversions/apis/v1alpha2"
 	cachev1alpha1informers "github.com/kcp-dev/sdk/client/informers/externalversions/cache/v1alpha1"
 	topologyinformers "github.com/kcp-dev/sdk/client/informers/externalversions/topology/v1alpha1"
+	"github.com/kcp-dev/sdk/identity"
 
+	"github.com/kcp-dev/kcp/pkg/identity/holder"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/logging"
 	"github.com/kcp-dev/kcp/pkg/reconciler/committer"
@@ -64,8 +67,10 @@ func NewController(
 	globalAPIExportClusterInformer apisv1alpha2informers.APIExportClusterInformer,
 	partitionClusterInformer topologyinformers.PartitionClusterInformer,
 	kcpClusterClient kcpclientset.ClusterInterface,
+	identityResolver *identity.Resolver,
 ) (*controller, error) {
 	c := &controller{
+		identityResolver: identityResolver,
 		queue: workqueue.NewTypedRateLimitingQueueWithConfig(
 			workqueue.DefaultTypedControllerRateLimiter[string](),
 			workqueue.TypedRateLimitingQueueConfig[string]{
@@ -152,6 +157,41 @@ func NewController(
 	return c, nil
 }
 
+// EnqueueIdentity enqueues the ClusterCachedResourceEndpointSlices whose
+// ClusterCachedResource holds or joins the identity.
+func (c *controller) EnqueueIdentity(identityHash string) {
+	c.enqueueWhere(func(resource *cachev1alpha1.ClusterCachedResource) bool {
+		return slices.Contains(holder.Interest(holder.ForClusterCachedResource(resource)), identityHash)
+	}, " because of its identity")
+}
+
+// EnqueueAll enqueues every ClusterCachedResourceEndpointSlice. It is for what changes
+// the log of identities without an object changing.
+func (c *controller) EnqueueAll() {
+	c.enqueueWhere(func(*cachev1alpha1.ClusterCachedResource) bool { return true }, " because the platform log changed")
+}
+
+// enqueueWhere enqueues the slices whose ClusterCachedResource matches.
+func (c *controller) enqueueWhere(matches func(*cachev1alpha1.ClusterCachedResource) bool, logSuffix string) {
+	endpointSlices, err := c.listClusterCachedResourceEndpointSlices()
+	if err != nil {
+		utilruntime.HandleError(err)
+		return
+	}
+	logger := logging.WithReconciler(klog.Background(), ControllerName)
+	for _, endpoints := range endpointSlices {
+		path := logicalcluster.NewPath(endpoints.Spec.ClusterCachedResource.Path)
+		if path.Empty() {
+			path = logicalcluster.From(endpoints).Path()
+		}
+		resource, err := c.getClusterCachedResource(path, endpoints.Spec.ClusterCachedResource.Name)
+		if err != nil || !matches(resource) {
+			continue
+		}
+		c.enqueueClusterCachedResourceEndpointSlice(endpoints, logger, logSuffix)
+	}
+}
+
 type ClusterCachedResourceEndpointSlice = cachev1alpha1.ClusterCachedResourceEndpointSlice
 type ClusterCachedResourceEndpointSliceSpec = cachev1alpha1.ClusterCachedResourceEndpointSliceSpec
 type ClusterCachedResourceEndpointSliceStatus = cachev1alpha1.ClusterCachedResourceEndpointSliceStatus
@@ -173,6 +213,10 @@ type controller struct {
 
 	clusterCachedResourceEndpointSliceClusterInformer cachev1alpha1informers.ClusterCachedResourceEndpointSliceClusterInformer
 	commit                                            CommitFunc
+
+	// identityResolver verifies that a ClusterCachedResource serves its identity.
+	// It is nil without the KeyEventIdentities feature gate.
+	identityResolver *identity.Resolver
 }
 
 func (c *controller) enqueueClusterCachedResourceEndpointSlice(endpoints *cachev1alpha1.ClusterCachedResourceEndpointSlice, logger logr.Logger, logSuffix string) {

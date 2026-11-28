@@ -94,6 +94,10 @@ func (c *Controller) reconcile(ctx context.Context, cluster logicalcluster.Name,
 			getSecret:                   c.getSecret,
 			createIdentitySecret:        c.createIdentitySecret,
 			secretNamespace:             c.secretNamespace,
+			keyEventLog:                 c.identityReconciler,
+			stopReplication: func(clusterCachedResource *cachev1alpha1.ClusterCachedResource) {
+				c.controllerRegistry.unregister(controllerNameFor(clusterCachedResource))
+			},
 		},
 		&purge{
 			deleteSelectedCacheResources: func(ctx context.Context, clusterCachedResource *cachev1alpha1.ClusterCachedResource) error {
@@ -247,9 +251,14 @@ func (c *Controller) ensureSecretNamespaceExists(ctx context.Context, clusterNam
 }
 
 func (c *Controller) createIdentitySecret(ctx context.Context, clusterName logicalcluster.Path, defaultSecretNamespace, clusterCachedResourceName string) error {
-	secret, err := identity.GenerateIdentitySecret(ctx, defaultSecretNamespace, clusterCachedResourceName)
-	if err != nil {
-		return err
+	// A native identity has no legacy key, its keys are added with its log.
+	secret := identity.NewSecret(defaultSecretNamespace, clusterCachedResourceName)
+	if c.identityReconciler == nil {
+		var err error
+		secret, err = identity.GenerateIdentitySecret(ctx, defaultSecretNamespace, clusterCachedResourceName)
+		if err != nil {
+			return err
+		}
 	}
 	secret.Annotations[logicalcluster.AnnotationKey] = clusterName.String()
 

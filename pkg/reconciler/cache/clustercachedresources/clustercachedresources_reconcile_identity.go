@@ -19,6 +19,7 @@ package clustercachedresources
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
@@ -28,6 +29,8 @@ import (
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
 	"github.com/kcp-dev/sdk/identity"
+
+	"github.com/kcp-dev/kcp/pkg/identity/holder"
 )
 
 // identityReconciler creates identity secret for the published resource and computes hash of the secret.
@@ -37,10 +40,26 @@ type identityReconciler struct {
 	createIdentitySecret        func(ctx context.Context, clusterName logicalcluster.Path, defaultSecretNamespace, name string) error
 
 	secretNamespace string
+
+	// keyEventLog keeps the key event log of the identity.
+	// It is nil without the KeyEventIdentities feature gate.
+	keyEventLog *identity.Reconciler
+	// stopReplication stops the replication of the resource into the cache.
+	stopReplication func(clusterCachedResource *cachev1alpha1.ClusterCachedResource)
 }
 
 func (r *identityReconciler) reconcile(ctx context.Context, clusterCachedResource *cachev1alpha1.ClusterCachedResource) (reconcileStatus, error) {
 	if !clusterCachedResource.DeletionTimestamp.IsZero() {
+		// The handover finalizer of an identity is released by the same code that sets it.
+		if r.keyEventLog != nil {
+			finalizers := slices.Clone(clusterCachedResource.Finalizers)
+			if err := r.keyEventLog.Reconcile(ctx, holder.ForClusterCachedResource(clusterCachedResource)); err != nil {
+				return reconcileStatusStop, err
+			}
+			if !slices.Equal(finalizers, clusterCachedResource.Finalizers) {
+				return reconcileStatusStopAndRequeue, nil
+			}
+		}
 		return reconcileStatusContinue, nil
 	}
 	identity := clusterCachedResource.Spec.Identity
@@ -88,6 +107,10 @@ func (r *identityReconciler) reconcile(ctx context.Context, clusterCachedResourc
 		return reconcileStatusStopAndRequeue, nil
 	}
 
+	if r.keyEventLog != nil {
+		return r.reconcileKeyEventLog(ctx, clusterCachedResource)
+	}
+
 	// Ref exists - make sure it's valid
 	if err := r.updateOrVerifyIdentitySecretHash(ctx, clusterName, clusterCachedResource, r.secretNamespace); err != nil {
 		conditions.MarkFalse(
@@ -106,6 +129,28 @@ func (r *identityReconciler) reconcile(ctx context.Context, clusterCachedResourc
 		conditions.MarkTrue(clusterCachedResource, cachev1alpha1.ClusterCachedResourceIdentityValid)
 	}
 
+	return reconcileStatusContinue, nil
+}
+
+// reconcileKeyEventLog keeps the key event log of the identity of the resource and
+// lets the reconcilers after it run only while the resource serves that identity.
+func (r *identityReconciler) reconcileKeyEventLog(ctx context.Context, clusterCachedResource *cachev1alpha1.ClusterCachedResource) (reconcileStatus, error) {
+	finalizers := slices.Clone(clusterCachedResource.Finalizers)
+	if err := r.keyEventLog.Reconcile(ctx, holder.ForClusterCachedResource(clusterCachedResource)); err != nil {
+		return reconcileStatusStop, err
+	}
+	// Metadata and status are never committed together.
+	if !slices.Equal(finalizers, clusterCachedResource.Finalizers) {
+		return reconcileStatusStopAndRequeue, nil
+	}
+
+	// The objects of a resource are replicated into the cache under its identity. A
+	// resource that is no member of the identity it claims would write them among the
+	// objects of somebody else.
+	if !conditions.IsTrue(clusterCachedResource, cachev1alpha1.ClusterCachedResourceIdentityValid) {
+		r.stopReplication(clusterCachedResource)
+		return reconcileStatusStop, nil
+	}
 	return reconcileStatusContinue, nil
 }
 

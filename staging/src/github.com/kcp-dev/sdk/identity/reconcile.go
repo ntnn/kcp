@@ -120,6 +120,10 @@ type pass struct {
 }
 
 func (run *pass) reconcile(ctx context.Context) error {
+	if run.holder.Meta().GetDeletionTimestamp() != nil {
+		return run.reconcileDeletion()
+	}
+
 	if proceed := run.loadKeys(ctx); !proceed {
 		return nil
 	}
@@ -146,6 +150,32 @@ func (run *pass) reconcile(ctx context.Context) error {
 	}
 	run.store()
 	run.markConditions()
+	return nil
+}
+
+// reconcileDeletion releases the handover finalizer of a holder that is being deleted once
+// its successor stores the handover event. Nothing else is done for such a holder, and
+// nothing of it is needed: its secret may be gone already.
+func (run *pass) reconcileDeletion() error {
+	meta := run.holder.Meta()
+	finalizers := meta.GetFinalizers()
+	if !slices.Contains(finalizers, identityv1alpha1.HandoverFinalizer) {
+		return nil
+	}
+
+	if hash := run.holder.IdentityHash(); hash != "" {
+		resolution, err := run.opts.Resolver.Resolve(hash)
+		if err != nil {
+			return err
+		}
+		run.resolution = resolution
+	}
+	if run.handoverPending() {
+		return nil
+	}
+	meta.SetFinalizers(slices.DeleteFunc(slices.Clone(finalizers), func(finalizer string) bool {
+		return finalizer == identityv1alpha1.HandoverFinalizer
+	}))
 	return nil
 }
 
@@ -288,17 +318,16 @@ func (run *pass) loadLog() (bool, error) {
 }
 
 // reconcileFinalizer keeps the holder while its successor has not stored the handover event.
-// It returns false when the metadata changed or the holder is being deleted.
+// It returns false when the metadata changed: metadata and status are never changed together.
 func (run *pass) reconcileFinalizer() bool {
 	meta := run.holder.Meta()
 	finalizers := meta.GetFinalizers()
 	has := slices.Contains(finalizers, identityv1alpha1.HandoverFinalizer)
-	deleting := meta.GetDeletionTimestamp() != nil
 	// The finalizer is set before the handover event is written,
 	// so that no deletion slips in between.
-	wanted := run.handoverPending() || (!deleting && run.wantsHandover())
+	wanted := run.handoverPending() || run.wantsHandover()
 
-	if wanted && !has && !deleting {
+	if wanted && !has {
 		meta.SetFinalizers(append(slices.Clone(finalizers), identityv1alpha1.HandoverFinalizer))
 		return false
 	}
@@ -308,7 +337,7 @@ func (run *pass) reconcileFinalizer() bool {
 		}))
 		return false
 	}
-	return !deleting
+	return true
 }
 
 // handoverPending tells whether the last event the holder stores hands over

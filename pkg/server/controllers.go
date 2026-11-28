@@ -67,6 +67,7 @@ import (
 	tenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 	kcpclientset "github.com/kcp-dev/sdk/client/clientset/versioned/cluster"
 	kcpinformers "github.com/kcp-dev/sdk/client/informers/externalversions"
+	"github.com/kcp-dev/sdk/identity"
 
 	configshard "github.com/kcp-dev/kcp/config/shard"
 	configuniversal "github.com/kcp-dev/kcp/config/universal"
@@ -1367,7 +1368,6 @@ func (s *Server) installAPIExportController(ctx context.Context, config *rest.Co
 		identitySecretInformers.Core().V1().Secrets(),
 		s.PartialMetadataDDSIF,
 		s.Options.Extra.ShardName,
-		s.CacheKcpSharedInformerFactory.Apis().V1alpha2().APIExports(),
 		s.IdentityResolver,
 	)
 	if err != nil {
@@ -1376,6 +1376,7 @@ func (s *Server) installAPIExportController(ctx context.Context, config *rest.Co
 	// A recovery or a certification in the platform log changes the log of an
 	// identity without any of its holders changing.
 	s.IdentityPlatformLog.Subscribe(c.EnqueueAll)
+	s.IdentityHolders.Subscribe(c.EnqueueIdentity)
 
 	return s.registerController(&controllerWrapper{
 		Name: apiexport.ControllerName,
@@ -2141,10 +2142,13 @@ func (s *Server) installCacheController(ctx context.Context, config *rest.Config
 		s.PartialMetadataDDSIF,
 		s.CachePartialMetadataDDSIF,
 		clusterCachedResourceInformer,
+		s.IdentityResolver,
 	)
 	if err != nil {
 		return err
 	}
+	s.IdentityPlatformLog.Subscribe(c.EnqueueAll)
+	s.IdentityHolders.Subscribe(c.EnqueueIdentity)
 	return s.registerController(&controllerWrapper{
 		Name: clustercachedresources.ControllerName,
 		Wait: func(ctx context.Context, s *Server) error {
@@ -2172,15 +2176,24 @@ func (s *Server) installClusterCachedResourceEndpointSliceController(ctx context
 	if err != nil {
 		return err
 	}
+	var identityResolver *identity.Resolver
+	if kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.KeyEventIdentities) {
+		identityResolver = s.IdentityResolver
+	}
 	c, err := clustercachedresourceendpointslice.NewController(
 		s.KcpSharedInformerFactory.Cache().V1alpha1().ClusterCachedResourceEndpointSlices(),
 		s.CacheKcpSharedInformerFactory.Cache().V1alpha1().ClusterCachedResources(),
 		s.CacheKcpSharedInformerFactory.Apis().V1alpha2().APIExports(),
 		s.KcpSharedInformerFactory.Topology().V1alpha1().Partitions(),
 		kcpClusterClient,
+		identityResolver,
 	)
 	if err != nil {
 		return err
+	}
+	if identityResolver != nil {
+		s.IdentityPlatformLog.Subscribe(c.EnqueueAll)
+		s.IdentityHolders.Subscribe(c.EnqueueIdentity)
 	}
 	return s.registerController(&controllerWrapper{
 		Name: clustercachedresourceendpointslice.ControllerName,

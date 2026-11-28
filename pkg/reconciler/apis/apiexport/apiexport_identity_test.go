@@ -268,23 +268,21 @@ func TestIndexByIdentityInterest(t *testing.T) {
 	}
 }
 
-func TestEnqueueIdentityHolders(t *testing.T) {
+func TestEnqueueIdentity(t *testing.T) {
 	t.Parallel()
 
-	changed := newExport("there", "widgets")
-	changed.Status.IdentityHash = "held"
-	sibling := newExport("here", "widgets")
-	sibling.Status.IdentityHash = "held"
+	holding := newExport("here", "widgets")
+	holding.Status.IdentityHash = "held"
 	joining := newExport("here", "joining")
 
 	fixture := newIdentityFixture(t)
 	fixture.controller.listAPIExportsForIdentity = func(hash string) ([]*apisv1alpha2.APIExport, error) {
 		require.Equal(t, "held", hash)
-		return []*apisv1alpha2.APIExport{changed, sibling, joining}, nil
+		return []*apisv1alpha2.APIExport{holding, joining}, nil
 	}
 
-	fixture.controller.enqueueIdentityHolders(changed)
-	require.Equal(t, 2, fixture.controller.queue.Len(), "every other holder of the identity is enqueued, the changed one is not")
+	fixture.controller.EnqueueIdentity("held")
+	require.Equal(t, 2, fixture.controller.queue.Len(), "every APIExport that holds or joins the identity is enqueued")
 
 	queued := map[string]bool{}
 	for range 2 {

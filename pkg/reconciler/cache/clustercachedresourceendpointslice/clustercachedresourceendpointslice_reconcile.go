@@ -28,8 +28,11 @@ import (
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	cachev1alpha1 "github.com/kcp-dev/sdk/apis/cache/v1alpha1"
 	cachev1alpha1helper "github.com/kcp-dev/sdk/apis/cache/v1alpha1/helper"
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
+
+	"github.com/kcp-dev/kcp/pkg/identity/holder"
 )
 
 func (c *controller) reconcile(ctx context.Context, endpoints *cachev1alpha1.ClusterCachedResourceEndpointSlice) error {
@@ -38,7 +41,7 @@ func (c *controller) reconcile(ctx context.Context, endpoints *cachev1alpha1.Clu
 		clusterCachedResourcePath = logicalcluster.From(endpoints).Path()
 	}
 
-	_, err := c.getClusterCachedResource(clusterCachedResourcePath, endpoints.Spec.ClusterCachedResource.Name)
+	clusterCachedResource, err := c.getClusterCachedResource(clusterCachedResourcePath, endpoints.Spec.ClusterCachedResource.Name)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			// Don't keep the endpoints if the ClusterCachedResource has been deleted.
@@ -65,6 +68,37 @@ func (c *controller) reconcile(ctx context.Context, endpoints *cachev1alpha1.Clu
 			endpoints.Spec.ClusterCachedResource.Name,
 		)
 		return err
+	}
+	// The slice turns a ClusterCachedResource of another workspace into something
+	// served. One that is no member of the identity it claims gets no endpoints.
+	if c.identityResolver != nil {
+		member, err := holder.Serves(c.identityResolver, holder.ForClusterCachedResource(clusterCachedResource))
+		if err != nil {
+			conditions.MarkFalse(
+				endpoints,
+				cachev1alpha1.ClusterCachedResourceValid,
+				cachev1alpha1.InternalErrorReason,
+				conditionsv1alpha1.ConditionSeverityError,
+				"Error verifying the identity of ClusterCachedResource %s|%s",
+				clusterCachedResourcePath,
+				endpoints.Spec.ClusterCachedResource.Name,
+			)
+			return err
+		}
+		if !member {
+			endpoints.Status.ClusterCachedResourceEndpoints = nil
+			conditions.MarkFalse(
+				endpoints,
+				cachev1alpha1.ClusterCachedResourceValid,
+				identityv1alpha1.NotMemberReason,
+				conditionsv1alpha1.ConditionSeverityError,
+				"ClusterCachedResource %s|%s is no member of its identity",
+				clusterCachedResourcePath,
+				endpoints.Spec.ClusterCachedResource.Name,
+			)
+			// A change of the identity enqueues the slice again.
+			return nil
+		}
 	}
 	conditions.MarkTrue(endpoints, cachev1alpha1.ClusterCachedResourceValid)
 

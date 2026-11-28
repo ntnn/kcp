@@ -25,6 +25,7 @@ import (
 	"github.com/go-logr/logr"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/labels"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/tools/cache"
@@ -37,12 +38,14 @@ import (
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	cachev1alpha1 "github.com/kcp-dev/sdk/apis/cache/v1alpha1"
 	kcpinformers "github.com/kcp-dev/sdk/client/informers/externalversions"
+	"github.com/kcp-dev/sdk/identity"
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/apidefinition"
 	dynamiccontext "github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/context"
 
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/informer"
 	"github.com/kcp-dev/kcp/pkg/logging"
+	"github.com/kcp-dev/kcp/pkg/reconciler/events"
 	"github.com/kcp-dev/kcp/pkg/tombstone"
 )
 
@@ -58,8 +61,14 @@ func NewAPIReconciler(
 	localKcpInformers kcpinformers.SharedInformerFactory,
 	globalKcpInformers kcpinformers.SharedInformerFactory,
 	createAPIDefinition CreateAPIDefinitionFunc,
+	identityResolver *identity.Resolver,
 ) (*APIReconciler, error) {
 	c := &APIReconciler{
+		identityResolver: identityResolver,
+		listClusterCachedResourceEndpointSlices: func() ([]*cachev1alpha1.ClusterCachedResourceEndpointSlice, error) {
+			return globalKcpInformers.Cache().V1alpha1().ClusterCachedResourceEndpointSlices().Lister().List(labels.Everything())
+		},
+
 		queue: workqueue.NewTypedRateLimitingQueueWithConfig(
 			workqueue.DefaultTypedControllerRateLimiter[string](),
 			workqueue.TypedRateLimitingQueueConfig[string]{
@@ -114,7 +123,32 @@ func NewAPIReconciler(
 		},
 	})
 
+	// Whether a ClusterCachedResource serves its identity follows from the log all holders
+	// of the identity store, of any kind: a change of one is a change for every slice.
+	if identityResolver != nil {
+		holderChanged := events.WithoutSyncs(cache.ResourceEventHandlerFuncs{
+			AddFunc:    func(any) { c.EnqueueAll() },
+			UpdateFunc: func(any, any) { c.EnqueueAll() },
+			DeleteFunc: func(any) { c.EnqueueAll() },
+		})
+		_, _ = globalKcpInformers.Cache().V1alpha1().ClusterCachedResources().Informer().AddEventHandler(holderChanged)
+	}
+
 	return c, nil
+}
+
+// EnqueueAll enqueues every ClusterCachedResourceEndpointSlice. It is for what changes
+// which ClusterCachedResources serve their identity without a slice changing.
+func (c *APIReconciler) EnqueueAll() {
+	endpointSlices, err := c.listClusterCachedResourceEndpointSlices()
+	if err != nil {
+		utilruntime.HandleError(err)
+		return
+	}
+	logger := logging.WithReconciler(klog.Background(), ControllerName)
+	for _, endpointSlice := range endpointSlices {
+		c.enqueueClusterCachedResourceEndpointSlice(endpointSlice, logger)
+	}
 }
 
 // APIReconciler is a controller watching APIExports and APIResourceSchemas, and updates the
@@ -131,6 +165,11 @@ type APIReconciler struct {
 	getAPIResourceSchema                  func(cluster logicalcluster.Name, name string) (*apisv1alpha1.APIResourceSchema, error)
 	getClusterCachedResourceByPath        func(path logicalcluster.Path, name string) (*cachev1alpha1.ClusterCachedResource, error)
 	getClusterCachedResourceEndpointSlice func(cluster logicalcluster.Name, name string) (*cachev1alpha1.ClusterCachedResourceEndpointSlice, error)
+
+	listClusterCachedResourceEndpointSlices func() ([]*cachev1alpha1.ClusterCachedResourceEndpointSlice, error)
+	// identityResolver verifies which ClusterCachedResources serve an identity.
+	// It is nil without the KeyEventIdentities feature gate.
+	identityResolver *identity.Resolver
 }
 
 func (c *APIReconciler) enqueueClusterCachedResourceEndpointSlice(endpointSlice *cachev1alpha1.ClusterCachedResourceEndpointSlice, logger logr.Logger) {

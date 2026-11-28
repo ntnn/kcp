@@ -86,6 +86,7 @@ import (
 	"github.com/kcp-dev/kcp/pkg/network"
 	"github.com/kcp-dev/kcp/pkg/objectcount"
 	"github.com/kcp-dev/kcp/pkg/reconciler/dynamicrestmapper"
+	"github.com/kcp-dev/kcp/pkg/reconciler/events"
 	"github.com/kcp-dev/kcp/pkg/reconciler/migration/logicalclustermigration"
 	"github.com/kcp-dev/kcp/pkg/server/aggregatingcrdversiondiscovery"
 	"github.com/kcp-dev/kcp/pkg/server/bootstrap"
@@ -161,6 +162,9 @@ type ExtraConfig struct {
 	// holders of this shard and those replicated to the cache server.
 	// It is only consulted with the KeyEventIdentities feature gate.
 	IdentityResolver *identity.Resolver
+	// IdentityHolders tells the controllers of the kinds that hold an identity
+	// when a holder of an identity changed, on this shard or another.
+	IdentityHolders *holder.Notifier
 	// IdentityPlatformLog is the platform log of identities this shard uses:
 	// the seals of recoveries and certifications. It is nil without the
 	// KeyEventIdentities feature gate.
@@ -826,6 +830,25 @@ func NewConfig(ctx context.Context, opts kcpserveroptions.CompletedOptions) (*Co
 		c.KcpSharedInformerFactory.Apis().V1alpha2().APIExports().Informer().GetIndexer(),
 		c.CacheKcpSharedInformerFactory.Apis().V1alpha2().APIExports().Informer().GetIndexer(),
 	))
+	c.IdentityHolders = holder.NewNotifier()
+	if kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.KeyEventIdentities) {
+		holderChanged := events.WithoutSyncs(c.IdentityHolders.EventHandler())
+		_, _ = c.KcpSharedInformerFactory.Apis().V1alpha2().APIExports().Informer().AddEventHandler(holderChanged)
+		_, _ = c.CacheKcpSharedInformerFactory.Apis().V1alpha2().APIExports().Informer().AddEventHandler(holderChanged)
+
+		// ClusterCachedResources only exist with the CacheAPIs feature gate.
+		if kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.CacheAPIs) {
+			localResources := c.KcpSharedInformerFactory.Cache().V1alpha1().ClusterCachedResources().Informer()
+			globalResources := c.CacheKcpSharedInformerFactory.Cache().V1alpha1().ClusterCachedResources().Informer()
+			for _, informer := range []cache.SharedIndexInformer{localResources, globalResources} {
+				indexers.AddIfNotPresentOrDie(informer.GetIndexer(), cache.Indexers{
+					indexers.ClusterCachedResourceByIdentity: indexers.IndexClusterCachedResourceByIdentity,
+				})
+				_, _ = informer.AddEventHandler(holderChanged)
+			}
+			c.IdentityResolver.Register(holder.ClusterCachedResources(localResources.GetIndexer(), globalResources.GetIndexer()))
+		}
+	}
 
 	apiBindingAwareCRDClusterLister := &apiBindingAwareCRDClusterLister{
 		kcpClusterClient:  c.KcpClusterClient,

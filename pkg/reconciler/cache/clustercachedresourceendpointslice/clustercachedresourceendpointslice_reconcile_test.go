@@ -32,9 +32,11 @@ import (
 	"github.com/kcp-dev/logicalcluster/v3"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	cachev1alpha1 "github.com/kcp-dev/sdk/apis/cache/v1alpha1"
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
 	topologyv1alpha1 "github.com/kcp-dev/sdk/apis/topology/v1alpha1"
+	"github.com/kcp-dev/sdk/identity"
 )
 
 func TestReconcile(t *testing.T) {
@@ -235,4 +237,74 @@ func requireConditionMatches(t *testing.T, g conditions.Getter, c *conditionsv1a
 	actual.LastTransitionTime = c.LastTransitionTime
 	actual.Message = c.Message
 	require.Empty(t, cmp.Diff(actual, c))
+}
+
+// S1: a slice gives no endpoints to a ClusterCachedResource that is no member of the
+// identity it claims, whatever the status of that resource says.
+func TestReconcile_identityMember(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		identityHash string
+		gateOff      bool
+		expected     corev1.ConditionStatus
+		reason       string
+	}{
+		"gate off, nothing is verified": {
+			identityHash: "claimed",
+			gateOff:      true,
+			expected:     corev1.ConditionTrue,
+		},
+		"no identity yet": {
+			expected: corev1.ConditionFalse,
+			reason:   identityv1alpha1.NotMemberReason,
+		},
+		"hash without holders that prove it": {
+			identityHash: "claimed",
+			expected:     corev1.ConditionFalse,
+			reason:       identityv1alpha1.NotMemberReason,
+		},
+	}
+
+	for title, cas := range cases {
+		t.Run(title, func(t *testing.T) {
+			t.Parallel()
+
+			resource := &cachev1alpha1.ClusterCachedResource{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:        "my-cr",
+					Annotations: map[string]string{logicalcluster.AnnotationKey: "provider"},
+				},
+			}
+			resource.Status.IdentityHash = cas.identityHash
+			c := &controller{
+				getClusterCachedResource: func(logicalcluster.Path, string) (*cachev1alpha1.ClusterCachedResource, error) {
+					return resource, nil
+				},
+				getAPIExport: func(_ logicalcluster.Path, name string) (*apisv1alpha2.APIExport, error) {
+					return nil, apierrors.NewNotFound(apisv1alpha2.Resource("apiexports"), name)
+				},
+			}
+			if !cas.gateOff {
+				// A resolver without holders: nothing proves the hash in the status.
+				c.identityResolver = identity.NewResolver(nil)
+			}
+
+			endpoints := &cachev1alpha1.ClusterCachedResourceEndpointSlice{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:        "my-slice",
+					Annotations: map[string]string{logicalcluster.AnnotationKey: "consumer"},
+				},
+			}
+			endpoints.Spec.ClusterCachedResource.Name = "my-cr"
+			endpoints.Status.ClusterCachedResourceEndpoints = []cachev1alpha1.ClusterCachedResourceEndpoint{{URL: "https://shard"}}
+
+			require.NoError(t, c.reconcile(t.Context(), endpoints))
+			condition := conditions.Get(endpoints, cachev1alpha1.ClusterCachedResourceValid)
+			require.NotNil(t, condition)
+			require.Equal(t, cas.expected, condition.Status)
+			require.Equal(t, cas.reason, condition.Reason)
+			require.Empty(t, endpoints.Status.ClusterCachedResourceEndpoints)
+		})
+	}
 }

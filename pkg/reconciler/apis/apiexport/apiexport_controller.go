@@ -29,7 +29,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	utilerrors "k8s.io/apimachinery/pkg/util/errors"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
-	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/util/workqueue"
@@ -50,6 +49,7 @@ import (
 	"github.com/kcp-dev/sdk/identity"
 
 	kcpfeatures "github.com/kcp-dev/kcp/pkg/features"
+	"github.com/kcp-dev/kcp/pkg/identity/holder"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/informer"
 	"github.com/kcp-dev/kcp/pkg/logging"
@@ -80,7 +80,6 @@ func NewController(
 	secretInformer kcpcorev1informers.SecretClusterInformer,
 	secretEvents gvrEventSource,
 	shardName string,
-	globalAPIExportInformer apisv1alpha2informers.APIExportClusterInformer,
 	identityResolver *identity.Resolver,
 ) (*controller, error) {
 	c := &controller{
@@ -171,22 +170,6 @@ func NewController(
 			return nil, err
 		}
 		c.identityReconciler = identityReconciler
-
-		// The log of an identity is merged from all its holders: a change of one
-		// holder, on this shard or another, is a change for the others.
-		holderChanged := events.WithoutSyncs(cache.ResourceEventHandlerFuncs{
-			AddFunc: func(obj interface{}) {
-				c.enqueueIdentityHolders(obj.(*apisv1alpha2.APIExport))
-			},
-			UpdateFunc: func(_, newObj interface{}) {
-				c.enqueueIdentityHolders(newObj.(*apisv1alpha2.APIExport))
-			},
-			DeleteFunc: func(obj interface{}) {
-				c.enqueueIdentityHolders(tombstone.Obj[*apisv1alpha2.APIExport](obj))
-			},
-		})
-		_, _ = apiExportInformer.Informer().AddEventHandler(holderChanged)
-		_, _ = globalAPIExportInformer.Informer().AddEventHandler(holderChanged)
 	}
 
 	_, _ = apiExportInformer.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
@@ -320,38 +303,17 @@ func (c *controller) enqueueAPIExport(apiExport *apisv1alpha2.APIExport) {
 	c.queue.Add(key)
 }
 
-// enqueueIdentityHolders enqueues the other local APIExports of the identity of changed.
-func (c *controller) enqueueIdentityHolders(changed *apisv1alpha2.APIExport) {
-	hashes, err := indexByIdentityInterest(changed)
+// EnqueueIdentity enqueues the APIExports of this shard that hold or join the identity
+// hash. The log of an identity is merged from all its holders: a change of one holder,
+// of any kind and on any shard, is a change for the others.
+func (c *controller) EnqueueIdentity(hash string) {
+	holders, err := c.listAPIExportsForIdentity(hash)
 	if err != nil {
 		utilruntime.HandleError(err)
 		return
 	}
-	changedKey, err := kcpcache.DeletionHandlingMetaClusterNamespaceKeyFunc(changed)
-	if err != nil {
-		utilruntime.HandleError(err)
-		return
-	}
-
-	logger := logging.WithObject(logging.WithReconciler(klog.Background(), ControllerName), changed)
-	for _, hash := range hashes {
-		holders, err := c.listAPIExportsForIdentity(hash)
-		if err != nil {
-			utilruntime.HandleError(err)
-			return
-		}
-		for _, holder := range holders {
-			key, err := kcpcache.DeletionHandlingMetaClusterNamespaceKeyFunc(holder)
-			if err != nil {
-				utilruntime.HandleError(err)
-				continue
-			}
-			if key == changedKey {
-				continue
-			}
-			logging.WithQueueKey(logger, key).V(4).Info("queueing APIExport because a holder of its identity changed")
-			c.queue.Add(key)
-		}
+	for _, holder := range holders {
+		c.enqueueAPIExport(holder)
 	}
 }
 
@@ -540,15 +502,11 @@ func indexByIdentityInterest(obj interface{}) ([]string, error) {
 	if !ok {
 		return []string{}, fmt.Errorf("obj %T is not an APIExport", obj)
 	}
-
-	hashes := sets.New[string]()
-	if apiExport.Status.IdentityHash != "" {
-		hashes.Insert(apiExport.Status.IdentityHash)
+	hashes := holder.Interest(holder.ForAPIExport(apiExport))
+	if hashes == nil {
+		return []string{}, nil
 	}
-	if apiExport.Spec.Identity != nil && apiExport.Spec.Identity.Hash != "" {
-		hashes.Insert(apiExport.Spec.Identity.Hash)
-	}
-	return sets.List(hashes), nil
+	return hashes, nil
 }
 
 func (c *controller) handleConditionMetricsOnAdd(export *apisv1alpha2.APIExport) {

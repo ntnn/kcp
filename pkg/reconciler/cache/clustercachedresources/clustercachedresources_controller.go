@@ -46,7 +46,10 @@ import (
 	cachev1alpha1client "github.com/kcp-dev/sdk/client/clientset/versioned/typed/cache/v1alpha1"
 	cacheinformers "github.com/kcp-dev/sdk/client/informers/externalversions/cache/v1alpha1"
 	cachev1alpha1listers "github.com/kcp-dev/sdk/client/listers/cache/v1alpha1"
+	"github.com/kcp-dev/sdk/identity"
 
+	kcpfeatures "github.com/kcp-dev/kcp/pkg/features"
+	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/informer"
 	"github.com/kcp-dev/kcp/pkg/logging"
 	replicationcontroller "github.com/kcp-dev/kcp/pkg/reconciler/cache/clustercachedresources/replication"
@@ -86,6 +89,7 @@ func NewController(
 	globalDiscoveringDynamicKcpInformers *informer.DiscoveringDynamicSharedInformerFactory,
 
 	clusterCachedResourceInformer cacheinformers.ClusterCachedResourceClusterInformer,
+	identityResolver *identity.Resolver,
 ) (*Controller, error) {
 	secretLister := secretInformer.Lister()
 	c := &Controller{
@@ -145,6 +149,25 @@ func NewController(
 		controllerRegistry: newRegistry(),
 	}
 
+	if kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.KeyEventIdentities) {
+		identityReconciler, err := identity.NewReconciler(identity.ReconcilerOptions{
+			GetSecret: c.getSecret,
+			UpdateSecret: func(ctx context.Context, clusterName logicalcluster.Path, secret *corev1.Secret) error {
+				_, err := kubeClusterClient.Cluster(clusterName).CoreV1().Secrets(secret.Namespace).Update(ctx, secret, metav1.UpdateOptions{})
+				return err
+			},
+			Resolver: identityResolver,
+		})
+		if err != nil {
+			return nil, err
+		}
+		c.identityReconciler = identityReconciler
+
+		indexers.AddIfNotPresentOrDie(clusterCachedResourceInformer.Informer().GetIndexer(), cache.Indexers{
+			byIdentityInterest: indexByIdentityInterest,
+		})
+	}
+
 	_, _ = clusterCachedResourceInformer.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
 		AddFunc:    func(obj interface{}) { c.enqueue(obj) },
 		UpdateFunc: func(_, obj interface{}) { c.enqueue(obj) },
@@ -189,7 +212,38 @@ type Controller struct {
 
 	controllerRegistry *controllerRegistry
 
+	// identityReconciler keeps the key event log of an identity.
+	// It is nil without the KeyEventIdentities feature gate.
+	identityReconciler *identity.Reconciler
+
 	started bool
+}
+
+// EnqueueIdentity enqueues the ClusterCachedResources of this shard that hold or join the
+// identity hash. The log of an identity is merged from all its holders: a change of one
+// holder, of any kind and on any shard, is a change for the others.
+func (c *Controller) EnqueueIdentity(hash string) {
+	holders, err := c.ClusterCachedResourceIndexer.ByIndex(byIdentityInterest, hash)
+	if err != nil {
+		utilruntime.HandleError(err)
+		return
+	}
+	for _, holder := range holders {
+		c.enqueue(holder)
+	}
+}
+
+// EnqueueAll enqueues every ClusterCachedResource of this shard. It is for what changes
+// the identities of all of them at once, such as the platform log of identities.
+func (c *Controller) EnqueueAll() {
+	resources, err := c.ClusterCachedResourceLister.List(labels.Everything())
+	if err != nil {
+		utilruntime.HandleError(err)
+		return
+	}
+	for _, resource := range resources {
+		c.enqueue(resource)
+	}
 }
 
 func (c *Controller) enqueue(obj interface{}) {

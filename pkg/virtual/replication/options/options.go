@@ -26,6 +26,7 @@ import (
 	kcpdynamic "github.com/kcp-dev/client-go/dynamic"
 	kcpkubernetesclientset "github.com/kcp-dev/client-go/kubernetes"
 	kcpinformers "github.com/kcp-dev/sdk/client/informers/externalversions"
+	"github.com/kcp-dev/sdk/identity"
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/rootapiserver"
 
 	"github.com/kcp-dev/kcp/pkg/virtual/replication"
@@ -59,6 +60,7 @@ func (o *Replication) NewReplication(
 	cacheConfig *rest.Config,
 	wildcardKcpInformers kcpinformers.SharedInformerFactory,
 	cacheKcpInformers kcpinformers.SharedInformerFactory,
+	identityPlatformLog *identity.PlatformFile,
 ) (workspaces []rootapiserver.NamedVirtualWorkspace, err error) {
 	config = rest.AddUserAgent(rest.CopyConfig(config), "replication-virtual-workspace")
 	kubeClusterClient, err := kcpkubernetesclientset.NewForConfig(config)
@@ -84,5 +86,6 @@ func (o *Replication) NewReplication(
 		kubeClusterClient,
 		wildcardKcpInformers,
 		cacheKcpInformers,
+		identityPlatformLog,
 	)
 }

@@ -904,6 +904,20 @@ func TestReconciler_Reconcile_deleting(t *testing.T) {
 
 	assert.Empty(t, a.IdentityHash(), "a holder that is being deleted starts no identity")
 	assert.Nil(t, a.Status())
+
+	// A holder may lose its secret before it is gone itself, for example when its
+	// workspace is deleted. The finalizer must not wait for the secret.
+	b := w.add("b", "")
+	w.settle(b)
+	b.export.Finalizers = []string{identityv1alpha1.HandoverFinalizer, "example.com/other"}
+	delete(w.secrets, "cluster-b/b")
+	b.export.DeletionTimestamp = &now
+	before := b.export.Status.DeepCopy()
+	w.settle(b)
+
+	assert.Equal(t, []string{"example.com/other"}, b.export.Finalizers,
+		"the handover finalizer of a holder without a pending handover is released without its secret")
+	assert.Equal(t, before, &b.export.Status, "the status of a holder that is being deleted is left alone")
 }
 
 // A key is stored before its digest is published. When storing fails nothing is published.

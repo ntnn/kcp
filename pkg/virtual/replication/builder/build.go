@@ -33,6 +33,7 @@ import (
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	cachev1alpha1 "github.com/kcp-dev/sdk/apis/cache/v1alpha1"
 	kcpinformers "github.com/kcp-dev/sdk/client/informers/externalversions"
+	"github.com/kcp-dev/sdk/identity"
 	"github.com/kcp-dev/virtual-workspace-framework/framework"
 	virtualworkspacesdynamic "github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic"
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/apidefinition"
@@ -40,6 +41,8 @@ import (
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/rootapiserver"
 
 	"github.com/kcp-dev/kcp/pkg/authorization"
+	kcpfeatures "github.com/kcp-dev/kcp/pkg/features"
+	"github.com/kcp-dev/kcp/pkg/identity/holder"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/virtual/replication"
 	replicationauthorizer "github.com/kcp-dev/kcp/pkg/virtual/replication/authorizer"
@@ -70,8 +73,27 @@ func BuildVirtualWorkspace(
 	kubeClusterClient kcpkubernetesclientset.ClusterInterface,
 	localKcpInformers kcpinformers.SharedInformerFactory,
 	globalKcpInformers kcpinformers.SharedInformerFactory,
+	identityPlatformLog *identity.PlatformFile,
 ) ([]rootapiserver.NamedVirtualWorkspace, error) {
 	readyCh := make(chan struct{})
+
+	// The virtual workspace verifies identities itself, from the holders of every shard
+	// as the cache server has them. APIExports are holders too: one identity may be
+	// held by objects of both kinds.
+	var identityResolver *identity.Resolver
+	if kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.KeyEventIdentities) {
+		resourceIndexer := globalKcpInformers.Cache().V1alpha1().ClusterCachedResources().Informer().GetIndexer()
+		indexers.AddIfNotPresentOrDie(resourceIndexer, cache.Indexers{
+			indexers.ClusterCachedResourceByIdentity: indexers.IndexClusterCachedResourceByIdentity,
+		})
+		exportIndexer := globalKcpInformers.Apis().V1alpha2().APIExports().Informer().GetIndexer()
+		indexers.AddIfNotPresentOrDie(exportIndexer, cache.Indexers{
+			indexers.APIExportByIdentity: indexers.IndexAPIExportByIdentity,
+		})
+		identityResolver = identity.NewResolver(identityPlatformLog.Platform)
+		identityResolver.Register(holder.ClusterCachedResources(resourceIndexer))
+		identityResolver.Register(holder.APIExports(exportIndexer))
+	}
 
 	clusterCachedResourceContent := &virtualworkspacesdynamic.DynamicVirtualWorkspace{
 		RootPathResolver: framework.RootPathResolverFunc(resolveRootPath),
@@ -150,10 +172,14 @@ func BuildVirtualWorkspace(
 						export,
 					)
 				},
+				identityResolver,
 			)
 			if err != nil {
 				return nil, err
 			}
+			// A recovery or a certification changes which ClusterCachedResources serve
+			// an identity without any object changing.
+			identityPlatformLog.Subscribe(apiReconciler.EnqueueAll)
 
 			// Wait for caches to be synced and start the APIReconciler controller.
 

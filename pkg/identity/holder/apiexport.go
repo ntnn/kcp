@@ -140,14 +140,7 @@ func APIExports(exportIndexers ...cache.Indexer) identity.Lookup {
 // IsMember tells whether export serves the identity its status claims.
 // An APIExport without an identity hash is no member of anything.
 func IsMember(resolver *identity.Resolver, export *apisv1alpha2.APIExport) (bool, error) {
-	if export.Status.IdentityHash == "" {
-		return false, nil
-	}
-	resolution, err := resolver.Resolve(export.Status.IdentityHash)
-	if err != nil {
-		return false, err
-	}
-	return resolution.Valid() && resolution.IsMember(ForAPIExport(export).Reference()), nil
+	return Serves(resolver, ForAPIExport(export))
 }
 
 // Members returns the APIExports of exports that serve the identity hash,

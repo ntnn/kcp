@@ -32,6 +32,8 @@ import (
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/apidefinition"
 	dynamiccontext "github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/context"
+
+	"github.com/kcp-dev/kcp/pkg/identity/holder"
 )
 
 func findResourceSchemaByClusterCachedResourceEndpointSlice(
@@ -76,6 +78,23 @@ func (c *APIReconciler) reconcile(ctx context.Context, endpointSlice *cachev1alp
 	if err != nil {
 		logger.Error(err, "failed to get ClusterCachedResource for ClusterCachedResourceEndpointSlice")
 		return err
+	}
+
+	// A ClusterCachedResource that is no member of the identity it claims is served
+	// nothing: this virtual workspace would read the cached objects of that identity.
+	// The conditions of the slice are not asked, they are what another process wrote.
+	if c.identityResolver != nil {
+		member, err := holder.Serves(c.identityResolver, holder.ForClusterCachedResource(clusterCachedResource))
+		if err != nil {
+			return err
+		}
+		if !member {
+			logger.V(2).Info("ClusterCachedResource is no member of its identity")
+			c.mutex.Lock()
+			defer c.mutex.Unlock()
+			delete(c.apiSets, apiDomainKey)
+			return nil
+		}
 	}
 
 	exportPath := logicalcluster.NewPath(endpointSlice.Spec.APIExport.Path)

@@ -103,6 +103,14 @@ func BuildVirtualWorkspace(
 		})
 		identityResolver = identity.NewResolver(identityPlatformLog.Platform)
 		identityResolver.Register(holder.APIExports(apiExportIndexer))
+
+		// ClusterCachedResources are holders too: one identity may be held by objects
+		// of both kinds, and an event only one of them stores counts for all.
+		resourceIndexer := cachedKcpInformers.Cache().V1alpha1().ClusterCachedResources().Informer().GetIndexer()
+		indexers.AddIfNotPresentOrDie(resourceIndexer, cache.Indexers{
+			indexers.ClusterCachedResourceByIdentity: indexers.IndexClusterCachedResourceByIdentity,
+		})
+		identityResolver.Register(holder.ClusterCachedResources(resourceIndexer))
 	}
 
 	apiExportAdmission := aeadmission.NewSelectorAdmission(kcpInformers.Apis().V1alpha2().APIBindings(), kubeClusterClient)
