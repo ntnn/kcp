@@ -2069,6 +2069,7 @@ func (s *Server) installCacheController(ctx context.Context, config *rest.Config
 		s.PartialMetadataDDSIF,
 		s.CachePartialMetadataDDSIF,
 		clusterCachedResourceInformer,
+		s.IdentityResolver,
 	)
 	if err != nil {
 		return err

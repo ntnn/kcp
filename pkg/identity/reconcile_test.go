@@ -1385,6 +1385,25 @@ func TestReconciler_Reconcile_errors(t *testing.T) {
 		assert.Equal(t, before, w.snapshot(owner), "nobody is judged when the holders cannot be listed")
 	})
 
+	// The informers that list holders may wait for the hashes of the core APIExports.
+	t.Run("a new holder gets its hash although the holders cannot be listed yet", func(t *testing.T) {
+		t.Parallel()
+
+		w := newWorld(t)
+		w.reconciler.opts.Holders = func(string) ([]Published, error) {
+			return nil, ErrNotSynced
+		}
+		owner := w.add("cluster-a", "owner")
+
+		require.True(t, w.reconcile(owner), "the secret is created")
+		require.True(t, w.reconcile(owner), "the hash is stored")
+		assert.NotEmpty(t, owner.hash)
+		assert.Nil(t, owner.status, "nothing is published before the other holders are known")
+
+		_, err := w.reconciler.Reconcile(t.Context(), owner)
+		require.ErrorIs(t, err, ErrNotSynced)
+	})
+
 	t.Run("a failed write of the secret is retried and nothing is signed", func(t *testing.T) {
 		t.Parallel()
 

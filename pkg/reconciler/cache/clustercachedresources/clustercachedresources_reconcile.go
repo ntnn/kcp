@@ -94,6 +94,15 @@ func (c *Controller) reconcile(ctx context.Context, cluster logicalcluster.Name,
 			getSecret:                   c.getSecret,
 			createIdentitySecret:        c.createIdentitySecret,
 			secretNamespace:             c.secretNamespace,
+			statements:                  c.identityReconciler,
+			unserve: func(ctx context.Context, clusterCachedResource *cachev1alpha1.ClusterCachedResource) error {
+				c.controllerRegistry.unregister(controllerNameFor(clusterCachedResource))
+				// Nothing is there to remove when the resource was never replicated.
+				if err := c.deleteSelectedCacheResources(ctx, cluster, clusterCachedResource); err != nil && !apierrors.IsNotFound(err) {
+					return err
+				}
+				return nil
+			},
 		},
 		&purge{
 			deleteSelectedCacheResources: func(ctx context.Context, clusterCachedResource *cachev1alpha1.ClusterCachedResource) error {

@@ -110,7 +110,7 @@ func TestController_reconcile_identityStatements(t *testing.T) {
 	t.Parallel()
 
 	// F3
-	t.Run("a new export gets a native identity over two passes", func(t *testing.T) {
+	t.Run("a new export gets a native identity over three passes", func(t *testing.T) {
 		t.Parallel()
 
 		export := newIdentityExport("cluster-a", "export")
@@ -121,6 +121,10 @@ func TestController_reconcile_identityStatements(t *testing.T) {
 		require.NotNil(t, export.Spec.Identity.SecretRef, "the first pass points the export at its new secret")
 		assert.Empty(t, export.Status.IdentityHash, "spec and status are not changed in one pass")
 		assert.Empty(t, export.Status.Conditions)
+
+		require.NoError(t, c.reconcile(t.Context(), export))
+		require.NotEmpty(t, export.Status.IdentityHash, "the second pass stores the hash")
+		require.Nil(t, export.Status.Identity)
 
 		require.NoError(t, c.reconcile(t.Context(), export))
 		require.NotNil(t, export.Status.Identity)
@@ -198,13 +202,16 @@ func TestController_reconcile_identityStatements(t *testing.T) {
 		owner := newIdentityExport("cluster-a", "owner")
 		joiner := newIdentityExport("cluster-x", "joiner")
 		c, secrets := identityController(t, owner, joiner)
-		require.NoError(t, c.reconcile(t.Context(), owner))
-		require.NoError(t, c.reconcile(t.Context(), owner))
+		for range 3 {
+			require.NoError(t, c.reconcile(t.Context(), owner))
+		}
 
 		joiner.Spec.Identity = &apisv1alpha2.Identity{
 			HolderSpec: identityv1alpha1.HolderSpec{Hash: owner.Status.IdentityHash},
 		}
-		require.NoError(t, c.reconcile(t.Context(), joiner))
+		for range 2 {
+			require.NoError(t, c.reconcile(t.Context(), joiner))
+		}
 
 		assert.Equal(t, owner.Status.IdentityHash, joiner.Status.IdentityHash)
 		assert.Len(t, secrets, 1, "a joiner gets no secret")

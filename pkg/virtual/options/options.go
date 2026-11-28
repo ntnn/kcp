@@ -97,6 +97,11 @@ func (o *Options) NewVirtualWorkspaces(
 	// The virtual workspaces judge identities by what the cache server has, as they do for everything about APIExports.
 	identityResolver := identity.NewResolver(nil)
 	holders.RegisterAPIExports(identityResolver, nil, cachedKcpInformers.Apis().V1alpha2().APIExports())
+	// Without the cache APIs the informer of ClusterCachedResources never syncs,
+	// and no identity could be resolved while a kind of holder is unknown.
+	if kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.CacheAPIs) {
+		holders.RegisterClusterCachedResources(identityResolver, nil, cachedKcpInformers.Cache().V1alpha1().ClusterCachedResources())
+	}
 	identityServing := identity.NewServing(identityResolver, func() bool {
 		return kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.IdentityStatements)
 	})

@@ -32,6 +32,7 @@ import (
 	"github.com/kcp-dev/logicalcluster/v3"
 	apisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
+	cachev1alpha1 "github.com/kcp-dev/sdk/apis/cache/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/core"
 	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
@@ -178,6 +179,12 @@ func TestIdentityStatementsGate(t *testing.T) {
 	require.Nil(t, conditions.Get(legacy, identityv1alpha1.IdentityAnchorVerified))
 	require.NotContains(t, secret.Data, identity.SecretKeyMaster)
 
+	t.Log("A ClusterCachedResource gets an identity the same way")
+	c.createCachedSheriffs(t, server.config(), providerPath, nil)
+	cached := c.eventuallyCachedResource(t, providerPath, replicating(true, ""))
+	require.Nil(t, cached.Status.Identity, "no status.identity with the gate off")
+	cachedHash := cached.Status.IdentityHash
+
 	t.Log("A consumer binds and creates an instance")
 	apifixtures.BindToExport(t.Context(), t, providerPath, sheriffsGroup, consumerPath, c.kcp)
 	createSheriff(t, server.config(), consumerPath, sheriffsGroup, "before-the-gate")
@@ -207,6 +214,18 @@ func TestIdentityStatementsGate(t *testing.T) {
 	require.NotNil(t, unverified)
 	assert.Equal(t, corev1.ConditionFalse, unverified.Status)
 	assert.Equal(t, identityv1alpha1.IdentityAnchorUnverifiedReason, unverified.Reason)
+
+	// F11
+	t.Log("The existing ClusterCachedResource keeps its hash and replicates on")
+	cached = c.eventuallyCachedResource(t, providerPath, func(resource *cachev1alpha1.ClusterCachedResource) (bool, string) {
+		if resource.Status.Identity == nil || resource.Status.Identity.PossessionProof == nil {
+			return false, "no possession proof published yet"
+		}
+		return replicating(true, "")(resource)
+	})
+	assert.Equal(t, cachedHash, cached.Status.IdentityHash)
+	assert.Nil(t, cached.Status.Identity.Current)
+	assert.True(t, conditions.IsFalse(cached, identityv1alpha1.IdentityAnchorVerified), "the anchor of an existing identity is unverified")
 
 	t.Log("The existing identity is served as before")
 	requireSheriff(t, server.config(), consumerPath, sheriffsGroup, "before-the-gate")

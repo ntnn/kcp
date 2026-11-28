@@ -29,6 +29,7 @@ import (
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
 
 	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/kcp/pkg/identity/holders"
 )
 
 // identityReconciler creates identity secret for the published resource and computes hash of the secret.
@@ -38,9 +39,18 @@ type identityReconciler struct {
 	createIdentitySecret        func(ctx context.Context, clusterName logicalcluster.Path, defaultSecretNamespace, name string) error
 
 	secretNamespace string
+
+	// statements reconciles the identity with signed statements. nil with the IdentityStatements gate off.
+	statements *identity.Reconciler
+	// unserve stops the replication of a ClusterCachedResource and removes what it replicated.
+	unserve func(ctx context.Context, clusterCachedResource *cachev1alpha1.ClusterCachedResource) error
 }
 
 func (r *identityReconciler) reconcile(ctx context.Context, clusterCachedResource *cachev1alpha1.ClusterCachedResource) (reconcileStatus, error) {
+	if r.statements != nil {
+		return r.reconcileStatements(ctx, clusterCachedResource)
+	}
+
 	if !clusterCachedResource.DeletionTimestamp.IsZero() {
 		return reconcileStatusContinue, nil
 	}
@@ -130,4 +140,30 @@ func (r *identityReconciler) updateOrVerifyIdentitySecretHash(ctx context.Contex
 	}
 
 	return nil
+}
+
+// reconcileStatements reconciles the identity with signed statements.
+// A ClusterCachedResource that may not serve its identity replicates nothing:
+// its objects would be among the objects of the identity.
+func (r *identityReconciler) reconcileStatements(ctx context.Context, clusterCachedResource *cachev1alpha1.ClusterCachedResource) (reconcileStatus, error) {
+	result, err := r.statements.Reconcile(ctx, holders.ClusterCachedResource{ClusterCachedResource: clusterCachedResource})
+	if err != nil {
+		return reconcileStatusStop, err
+	}
+	if result.SpecChanged {
+		// Record the spec change. A future iteration will store the identity in status.
+		return reconcileStatusStopAndRequeue, nil
+	}
+	// The deletion goes on whatever the identity is: what was replicated has to be removed.
+	if !clusterCachedResource.DeletionTimestamp.IsZero() || conditions.IsTrue(clusterCachedResource, cachev1alpha1.ClusterCachedResourceIdentityValid) {
+		return reconcileStatusContinue, nil
+	}
+
+	// Without a verdict yet there is nothing to stop: the status change of this pass leads to the next one.
+	if conditions.IsFalse(clusterCachedResource, cachev1alpha1.ClusterCachedResourceIdentityValid) && clusterCachedResource.Status.IdentityHash != "" {
+		if err := r.unserve(ctx, clusterCachedResource); err != nil {
+			return reconcileStatusStopAndRequeue, err
+		}
+	}
+	return reconcileStatusStop, nil
 }

@@ -368,6 +368,15 @@ func NewConfig(ctx context.Context, opts kcpserveroptions.CompletedOptions) (*Co
 		c.KcpSharedInformerFactory.Apis().V1alpha2().APIExports(),
 		c.CacheKcpSharedInformerFactory.Apis().V1alpha2().APIExports(),
 	)
+	// Without the cache APIs the informers of ClusterCachedResources never sync,
+	// and no identity could be resolved while a kind of holder is unknown.
+	if kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.CacheAPIs) {
+		holders.RegisterClusterCachedResources(
+			c.IdentityResolver,
+			c.KcpSharedInformerFactory.Cache().V1alpha1().ClusterCachedResources(),
+			c.CacheKcpSharedInformerFactory.Cache().V1alpha1().ClusterCachedResources(),
+		)
+	}
 	c.IdentityServing = identity.NewServing(c.IdentityResolver, func() bool {
 		return kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.IdentityStatements)
 	})

@@ -47,6 +47,9 @@ import (
 	cacheinformers "github.com/kcp-dev/sdk/client/informers/externalversions/cache/v1alpha1"
 	cachev1alpha1listers "github.com/kcp-dev/sdk/client/listers/cache/v1alpha1"
 
+	kcpfeatures "github.com/kcp-dev/kcp/pkg/features"
+	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/informer"
 	"github.com/kcp-dev/kcp/pkg/logging"
 	replicationcontroller "github.com/kcp-dev/kcp/pkg/reconciler/cache/clustercachedresources/replication"
@@ -86,6 +89,7 @@ func NewController(
 	globalDiscoveringDynamicKcpInformers *informer.DiscoveringDynamicSharedInformerFactory,
 
 	clusterCachedResourceInformer cacheinformers.ClusterCachedResourceClusterInformer,
+	identityResolver *identity.Resolver,
 ) (*Controller, error) {
 	secretLister := secretInformer.Lister()
 	c := &Controller{
@@ -141,8 +145,42 @@ func NewController(
 			_, err := kubeClusterClient.Cluster(clusterName).CoreV1().Secrets(secret.Namespace).Create(ctx, secret, metav1.CreateOptions{})
 			return err
 		},
+		updateSecret: func(ctx context.Context, clusterName logicalcluster.Path, secret *corev1.Secret) error {
+			_, err := kubeClusterClient.Cluster(clusterName).CoreV1().Secrets(secret.Namespace).Update(ctx, secret, metav1.UpdateOptions{})
+			return err
+		},
 
 		controllerRegistry: newRegistry(),
+	}
+
+	if kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.IdentityStatements) {
+		identityReconciler, err := identity.NewReconciler(identity.ReconcilerOptions{
+			SecretNamespace: c.secretNamespace,
+			GetSecret:       c.getSecret,
+			CreateSecret:    c.createSecret,
+			UpdateSecret:    c.updateSecret,
+			EnsureNamespace: func(ctx context.Context, clusterName logicalcluster.Name) {
+				c.ensureSecretNamespaceExists(ctx, clusterName, c.secretNamespace)
+			},
+			Holders:      identityResolver.Holders,
+			PlatformKeys: identityResolver.PlatformKeys(),
+		})
+		if err != nil {
+			return nil, err
+		}
+		c.identityReconciler = identityReconciler
+
+		// A holder depends on the other holders of its identity, on this shard and on the others.
+		identityResolver.Subscribe(func(identityHash string) {
+			resources, err := c.ClusterCachedResourceIndexer.ByIndex(indexers.ClusterCachedResourceByIdentity, identityHash)
+			if err != nil {
+				utilruntime.HandleError(err)
+				return
+			}
+			for _, resource := range resources {
+				c.enqueue(resource)
+			}
+		})
 	}
 
 	_, _ = clusterCachedResourceInformer.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
@@ -183,6 +221,10 @@ type Controller struct {
 
 	getSecret    func(ctx context.Context, clusterName logicalcluster.Name, ns, name string) (*corev1.Secret, error)
 	createSecret func(ctx context.Context, clusterName logicalcluster.Path, secret *corev1.Secret) error
+	updateSecret func(ctx context.Context, clusterName logicalcluster.Path, secret *corev1.Secret) error
+
+	// identityReconciler reconciles identities with signed statements. nil with the IdentityStatements gate off.
+	identityReconciler *identity.Reconciler
 
 	cacheApiExtensionsClusterClient   kcpapiextensionsclientset.ClusterInterface
 	cacheApiExtensionsClusterInformer kcpapiextensionsinformers.SharedInformerFactory

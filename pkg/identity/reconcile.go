@@ -170,6 +170,14 @@ func (reconciler *Reconciler) Reconcile(ctx context.Context, holder Holder) (Res
 	}
 	run.hash = hash
 
+	// The hash is stored in a pass of its own, before the other holders are looked at.
+	// It follows from the holder alone, and the informers that list the other holders
+	// may need the hashes of the core APIExports before they can sync.
+	if holder.IdentityHash() == "" {
+		holder.SetIdentityHash(hash)
+		return Result{}, nil
+	}
+
 	if err := run.readKeys(); err != nil {
 		markInvalidf(holder, identityv1alpha1.IdentityVerificationFailedReason, "%v", err)
 		return Result{}, nil
@@ -188,7 +196,6 @@ func (reconciler *Reconciler) Reconcile(ctx context.Context, holder Holder) (Res
 	}
 
 	// From here on only the status is changed.
-	holder.SetIdentityHash(run.hash)
 	if err := run.sign(); err != nil {
 		return Result{}, err
 	}
