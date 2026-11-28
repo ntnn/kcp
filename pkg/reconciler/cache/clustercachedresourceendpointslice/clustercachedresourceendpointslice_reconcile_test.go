@@ -314,10 +314,12 @@ func TestReconcile_identityMember(t *testing.T) {
 	}
 }
 
-// signedLog returns the events of a log with count events that names the resource.
-func signedLog(t *testing.T, resource *cachev1alpha1.ClusterCachedResource, count int) []identity.Event {
+// signedLog returns the events of a log with count events that names the resource
+// next to its owner. With removed the last event names the owner only.
+func signedLog(t *testing.T, resource *cachev1alpha1.ClusterCachedResource, count int, removed bool) []identity.Event {
 	t.Helper()
-	members := []identity.HolderReference{holder.ForClusterCachedResource(resource).Reference()}
+	owner := identity.HolderReference{Group: "cache.kcp.io", Resource: "clustercachedresources", Cluster: "owner", Name: "owner"}
+	members := []identity.HolderReference{owner, holder.ForClusterCachedResource(resource).Reference()}
 	public, private, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
 	nextPublic, next, err := ed25519.GenerateKey(rand.Reader)
@@ -339,6 +341,9 @@ func signedLog(t *testing.T, resource *cachev1alpha1.ClusterCachedResource, coun
 		public, _ := next.Public().(ed25519.PublicKey)
 		followingPublic, following, err := ed25519.GenerateKey(rand.Reader)
 		require.NoError(t, err)
+		if removed && len(events) == count-1 {
+			members = members[:1]
+		}
 		event, err := identity.Sign(identity.Event{Rotate: &identity.Rotate{
 			Version:        identity.FormatVersion,
 			Algorithm:      identity.AlgorithmEd25519SHA256,
@@ -365,7 +370,7 @@ func TestReconcile_identityPin(t *testing.T) {
 			Annotations: map[string]string{logicalcluster.AnnotationKey: "provider"},
 		},
 	}
-	events := signedLog(t, resource, 3)
+	events := signedLog(t, resource, 4, true)
 	hash, err := identity.Digest(events[0])
 	require.NoError(t, err)
 	resource.Status.IdentityHash = hash
@@ -412,7 +417,7 @@ func TestReconcile_identityPin(t *testing.T) {
 	require.Equal(t, int64(1), pin.Sequence)
 	require.Empty(t, reason)
 
-	store(hash, events)
+	store(hash, events[:3])
 	pin, reason = reconcile()
 	require.Equal(t, int64(2), pin.Sequence, "a log that extends the pin advances it")
 	require.Empty(t, reason)
@@ -425,7 +430,7 @@ func TestReconcile_identityPin(t *testing.T) {
 	require.Empty(t, endpoints.Status.ClusterCachedResourceEndpoints)
 
 	// Another identity behind the same name: the resource was replaced.
-	other := signedLog(t, resource, 1)
+	other := signedLog(t, resource, 1, false)
 	otherHash, err := identity.Digest(other[0])
 	require.NoError(t, err)
 	store(otherHash, other)
@@ -433,8 +438,20 @@ func TestReconcile_identityPin(t *testing.T) {
 	require.Equal(t, accepted, pin, "another log is refused and the pin stays")
 	require.Equal(t, identityv1alpha1.PinRefusedReason, reason)
 
-	store(hash, events)
+	store(hash, events[:3])
 	pin, reason = reconcile()
 	require.Equal(t, accepted, pin, "the accepted log is followed again")
 	require.Empty(t, reason)
+
+	// A3: the resource is removed from the identity. The slice keeps following the
+	// log, so that the log from before the removal is refused later.
+	store(hash, events)
+	pin, reason = reconcile()
+	require.Equal(t, int64(3), pin.Sequence, "the pin moves on with the event that removes the resource")
+	require.Equal(t, identityv1alpha1.NotMemberReason, reason)
+
+	store(hash, events[:3])
+	pin, reason = reconcile()
+	require.Equal(t, int64(3), pin.Sequence)
+	require.Equal(t, identityv1alpha1.PinRefusedReason, reason, "the log in which the resource is still a member is refused")
 }

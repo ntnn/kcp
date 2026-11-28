@@ -231,6 +231,13 @@ func (r *bindingReconciler) reconcile(ctx context.Context, apiBinding *apisv1alp
 			return reconcileStatusContinue, err
 		}
 		if !member {
+			followed := holder.FollowPin(pinnedIdentity(apiBinding, apiExport.Status.IdentityHash), resolution)
+			for i := range apiBinding.Status.BoundResources {
+				bound := &apiBinding.Status.BoundResources[i]
+				if bound.Schema.IdentityHash == apiExport.Status.IdentityHash && bound.IdentityPin != nil {
+					bound.IdentityPin = followed.DeepCopy()
+				}
+			}
 			conditions.MarkFalse(
 				apiBinding,
 				apisv1alpha2.APIExportValid,

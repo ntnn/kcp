@@ -88,6 +88,9 @@ func (c *controller) reconcile(ctx context.Context, endpoints *cachev1alpha1.Clu
 		}
 		reference := holder.ForClusterCachedResource(clusterCachedResource).Reference()
 		if identityHash == "" || !resolution.Valid() || !resolution.IsMember(reference) {
+			if identityHash != "" {
+				endpoints.Status.IdentityPin = holder.FollowPin(endpoints.Status.IdentityPin, resolution)
+			}
 			endpoints.Status.ClusterCachedResourceEndpoints = nil
 			conditions.MarkFalse(
 				endpoints,

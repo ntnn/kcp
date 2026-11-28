@@ -37,3 +37,18 @@ func NextPin(pinned *identityv1alpha1.Pin, resolution identity.Resolution) (*ide
 	pin := identity.PinToAPI(identity.PinOf(resolution.State))
 	return &pin, true
 }
+
+// FollowPin returns the pin a consumer keeps for an identity whose holder it does not
+// accept: the pin moves on with a log that extends it and stays otherwise. A consumer
+// of a holder that was removed from its identity thereby refuses an older copy of the
+// log, in which the holder is still a member.
+func FollowPin(pinned *identityv1alpha1.Pin, resolution identity.Resolution) *identityv1alpha1.Pin {
+	if pinned == nil {
+		return nil
+	}
+	pin, accepted := NextPin(pinned, resolution)
+	if !accepted {
+		return pinned
+	}
+	return pin
+}
