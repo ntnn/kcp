@@ -95,12 +95,22 @@ type APIIdentityStatus struct {
 	// oldest one holding it. When it is deleted the oldest holder succeeds
 	// it; an identity no APIExport holds any more has no entry.
 	//
+	// With the IdentityStatements feature gate the owner is the oldest
+	// APIExport that has the current master key of the identity. When the
+	// master key is kept outside of kcp it is the oldest APIExport that may
+	// serve the identity.
+	//
 	// +required
 	Owner ExportReference `json:"owner"`
 
 	// holders lists the APIExports, other than the owner, that serve the
 	// identity: those whose identity secret carries the same key, oldest
 	// first.
+	//
+	// With the IdentityStatements feature gate these are the APIExports
+	// that may serve the identity: those that have the master key and those
+	// the identity names. An APIExport that only claims the identity is
+	// not listed.
 	//
 	// +optional
 	// +listType=map
@@ -144,6 +154,23 @@ func Labels(owner ExportReference, core bool) map[string]string {
 const (
 	// APIIdentityShared is True while holders is non-empty.
 	APIIdentityShared conditionsv1alpha1.ConditionType = "Shared"
+
+	// APIIdentityValid says whether anyone may serve the identity.
+	// It is False while the signed statements of the identity contradict each other;
+	// the reason names the contradiction.
+	// It is set with the IdentityStatements feature gate only.
+	APIIdentityValid conditionsv1alpha1.ConditionType = "Valid"
+
+	// APIIdentityAnchorVerified says whether the first master key of the identity is proven:
+	// by the identity value itself, by a platform certification or by a platform recovery.
+	// It is set with the IdentityStatements feature gate only.
+	APIIdentityAnchorVerified conditionsv1alpha1.ConditionType = "AnchorVerified"
+
+	// APIIdentityUnknownReason means no APIExport publishes a master key for the identity.
+	APIIdentityUnknownReason = "Unknown"
+	// APIIdentityAnchorUnverifiedReason means the identity predates signed identities
+	// and no platform key has certified its first master key.
+	APIIdentityAnchorUnverifiedReason = "LegacyAnchorUnverified"
 )
 
 func (in *APIIdentity) SetConditions(c conditionsv1alpha1.Conditions) {

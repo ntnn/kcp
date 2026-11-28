@@ -31,10 +31,20 @@ type APIIdentityStatusApplyConfiguration struct {
 	// owner is the APIExport that holds the identity authoritatively: the
 	// oldest one holding it. When it is deleted the oldest holder succeeds
 	// it; an identity no APIExport holds any more has no entry.
+	//
+	// With the IdentityStatements feature gate the owner is the oldest
+	// APIExport that has the current master key of the identity. When the
+	// master key is kept outside of kcp it is the oldest APIExport that may
+	// serve the identity.
 	Owner *ExportReferenceApplyConfiguration `json:"owner,omitempty"`
 	// holders lists the APIExports, other than the owner, that serve the
 	// identity: those whose identity secret carries the same key, oldest
 	// first.
+	//
+	// With the IdentityStatements feature gate these are the APIExports
+	// that may serve the identity: those that have the master key and those
+	// the identity names. An APIExport that only claims the identity is
+	// not listed.
 	Holders []HolderApplyConfiguration `json:"holders,omitempty"`
 	// core is true for the identities of the core APIExports in the root
 	// workspace, which every shard needs before it can serve.

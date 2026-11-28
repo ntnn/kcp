@@ -348,7 +348,7 @@ func schema_sdk_apis_admin_v1alpha1_APIIdentityStatus(ref common.ReferenceCallba
 				Properties: map[string]spec.Schema{
 					"owner": {
 						SchemaProps: spec.SchemaProps{
-							Description: "owner is the APIExport that holds the identity authoritatively: the oldest one holding it. When it is deleted the oldest holder succeeds it; an identity no APIExport holds any more has no entry.",
+							Description: "owner is the APIExport that holds the identity authoritatively: the oldest one holding it. When it is deleted the oldest holder succeeds it; an identity no APIExport holds any more has no entry.\n\nWith the IdentityStatements feature gate the owner is the oldest APIExport that has the current master key of the identity. When the master key is kept outside of kcp it is the oldest APIExport that may serve the identity.",
 							Default:     map[string]interface{}{},
 							Ref:         ref(v1alpha1.ExportReference{}.OpenAPIModelName()),
 						},
@@ -364,7 +364,7 @@ func schema_sdk_apis_admin_v1alpha1_APIIdentityStatus(ref common.ReferenceCallba
 							},
 						},
 						SchemaProps: spec.SchemaProps{
-							Description: "holders lists the APIExports, other than the owner, that serve the identity: those whose identity secret carries the same key, oldest first.",
+							Description: "holders lists the APIExports, other than the owner, that serve the identity: those whose identity secret carries the same key, oldest first.\n\nWith the IdentityStatements feature gate these are the APIExports that may serve the identity: those that have the master key and those the identity names. An APIExport that only claims the identity is not listed.",
 							Type:        []string{"array"},
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{

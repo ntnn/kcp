@@ -23,6 +23,8 @@ limitations under the License.
 package apiidentity
 
 import (
+	"crypto/ed25519"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -38,8 +40,11 @@ import (
 	"github.com/kcp-dev/logicalcluster/v3"
 	adminv1alpha1 "github.com/kcp-dev/sdk/apis/admin/v1alpha1"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
+	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
 
+	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/kcp/pkg/identity/holders"
 	"github.com/kcp-dev/kcp/pkg/server/bootstrap"
 	"github.com/kcp-dev/kcp/pkg/tombstone"
 )
@@ -58,6 +63,12 @@ func Project(hash string, exports []*apisv1alpha2.APIExport, isCore func(*apisv1
 	if len(exports) == 0 {
 		return nil
 	}
+	sorted := byAge(exports)
+	return entryFor(hash, sorted[0], sorted[1:], isCore)
+}
+
+// byAge returns the exports oldest first: by creation time, then cluster, then name.
+func byAge(exports []*apisv1alpha2.APIExport) []*apisv1alpha2.APIExport {
 	sorted := append([]*apisv1alpha2.APIExport(nil), exports...)
 	sort.SliceStable(sorted, func(i, j int) bool {
 		if !sorted[i].CreationTimestamp.Equal(&sorted[j].CreationTimestamp) {
@@ -68,8 +79,11 @@ func Project(hash string, exports []*apisv1alpha2.APIExport, isCore func(*apisv1
 		}
 		return sorted[i].Name < sorted[j].Name
 	})
+	return sorted
+}
 
-	owner := sorted[0]
+// entryFor returns the view of an identity with the given owner and holders.
+func entryFor(hash string, owner *apisv1alpha2.APIExport, holders []*apisv1alpha2.APIExport, isCore func(*apisv1alpha2.APIExport) bool) *adminv1alpha1.APIIdentity {
 	ownerRef := reference(owner)
 	core := isCore != nil && isCore(owner)
 	entry := &adminv1alpha1.APIIdentity{
@@ -81,11 +95,78 @@ func Project(hash string, exports []*apisv1alpha2.APIExport, isCore func(*apisv1
 		},
 		Status: adminv1alpha1.APIIdentityStatus{Owner: ownerRef, Core: core},
 	}
-	for _, holder := range sorted[1:] {
+	for _, holder := range holders {
 		entry.Status.Holders = append(entry.Status.Holders, adminv1alpha1.Holder{ExportReference: reference(holder), Since: holder.CreationTimestamp})
 	}
 	if len(entry.Status.Holders) > 0 {
 		conditions.MarkTrue(entry, adminv1alpha1.APIIdentityShared)
+	}
+	return entry
+}
+
+// ProjectSigned computes the view of one identity whose holders are decided by signed statements.
+// The owner is the oldest export that has the current master key,
+// or the oldest export that may serve when the key is kept outside of kcp;
+// the other exports that may serve are the holders.
+// An export that only claims the identity is left out. When nobody may serve the identity
+// the oldest export is named as owner, so that the entry has one, and the Valid condition says why.
+// It returns nil when no export claims the identity.
+func ProjectSigned(hash string, exports []*apisv1alpha2.APIExport, isCore func(*apisv1alpha2.APIExport) bool, platformKeys []ed25519.PublicKey) *adminv1alpha1.APIIdentity {
+	if len(exports) == 0 {
+		return nil
+	}
+
+	published := make(map[*apisv1alpha2.APIExport]identity.Published, len(exports))
+	records := make([]identity.Record, 0, len(exports))
+	for _, export := range exports {
+		holder := identity.Publish(holders.APIExport{APIExport: export})
+		published[export] = holder
+		records = append(records, holder.Record)
+	}
+	state := identity.Merge(hash, records, platformKeys)
+
+	var keyHolders, members []*apisv1alpha2.APIExport
+	for _, export := range byAge(exports) {
+		holder := published[export]
+		if !state.IsMember(holder.Reference, holder.Proof) {
+			continue
+		}
+		members = append(members, export)
+		if holder.Proof != nil && identity.VerifyPossession(state, holder.Reference, *holder.Proof) {
+			keyHolders = append(keyHolders, export)
+		}
+	}
+
+	// The owner is the oldest of the narrowest group that has someone in it.
+	owner := byAge(exports)[0]
+	for _, group := range [][]*apisv1alpha2.APIExport{keyHolders, members} {
+		if len(group) > 0 {
+			owner = group[0]
+			break
+		}
+	}
+	others := slices.DeleteFunc(slices.Clone(members), func(member *apisv1alpha2.APIExport) bool {
+		return member == owner
+	})
+	entry := entryFor(hash, owner, others, isCore)
+
+	switch {
+	case state.Invalid != "":
+		conditions.MarkFalse(entry, adminv1alpha1.APIIdentityValid, string(state.Invalid), conditionsv1alpha1.ConditionSeverityError,
+			"The signed statements of the identity contradict each other. Nobody serves it.")
+	case !state.Valid():
+		conditions.MarkFalse(entry, adminv1alpha1.APIIdentityValid, adminv1alpha1.APIIdentityUnknownReason, conditionsv1alpha1.ConditionSeverityError,
+			"No APIExport publishes a master key for the identity. Nobody serves it.")
+	default:
+		conditions.MarkTrue(entry, adminv1alpha1.APIIdentityValid)
+	}
+	switch {
+	case !state.Valid():
+	case state.AnchorStatus == identity.AnchorUnverified:
+		conditions.MarkFalse(entry, adminv1alpha1.APIIdentityAnchorVerified, adminv1alpha1.APIIdentityAnchorUnverifiedReason, conditionsv1alpha1.ConditionSeverityWarning,
+			"The identity predates signed identities and no platform key has certified its first master key.")
+	default:
+		conditions.MarkTrue(entry, adminv1alpha1.APIIdentityAnchorVerified)
 	}
 	return entry
 }
@@ -102,6 +183,9 @@ func reference(export *apisv1alpha2.APIExport) adminv1alpha1.ExportReference {
 // relist, like a watch on an apiserver.
 type Projector struct {
 	isCore func(*apisv1alpha2.APIExport) bool
+	// statements is set by UseStatements, with the platform keys to verify with.
+	statements   bool
+	platformKeys []ed25519.PublicKey
 
 	lock     sync.RWMutex
 	exports  map[string]map[string]*apisv1alpha2.APIExport // identity hash -> cluster|name -> export
@@ -131,6 +215,15 @@ func NewProjector(isCore func(*apisv1alpha2.APIExport) bool) *Projector {
 		entries:  map[string]*adminv1alpha1.APIIdentity{},
 		watchers: map[*watcher]struct{}{},
 	}
+}
+
+// UseStatements makes the projector decide owner and holders by the signed statements of an identity,
+// as the IdentityStatements feature gate does everywhere else.
+// platformKeys are the keys that may certify and recover identities.
+// It must be called before the projector receives events.
+func (p *Projector) UseStatements(platformKeys []ed25519.PublicKey) {
+	p.statements = true
+	p.platformKeys = slices.Clone(platformKeys)
 }
 
 var _ cache.ResourceEventHandler = &Projector{}
@@ -194,6 +287,9 @@ func (p *Projector) reproject(hash string) {
 		exports = append(exports, export)
 	}
 	next := Project(hash, exports, p.isCore)
+	if p.statements {
+		next = ProjectSigned(hash, exports, p.isCore, p.platformKeys)
+	}
 	prev := p.entries[hash]
 
 	switch {
