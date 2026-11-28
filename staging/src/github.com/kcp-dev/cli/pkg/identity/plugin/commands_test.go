@@ -18,7 +18,6 @@ package plugin
 
 import (
 	"crypto/ed25519"
-	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -184,7 +183,7 @@ func TestSign(t *testing.T) {
 				export := outsideExport(ownerCluster, master)
 				statement, err := identity.SignStatement(master, identity.Statement{
 					Version: identity.FormatVersion, Algorithm: identity.Algorithm,
-					IdentityHash: export.Status.IdentityHash, Generation: math.MaxInt64, MasterKey: identity.PublicKey(master),
+					IdentityHash: export.Status.IdentityHash, Generation: identity.MaxGeneration, MasterKey: identity.PublicKey(master),
 				})
 				require.NoError(t, err)
 				export.Status.Identity.Current = new(identity.StatementToAPI(statement))
@@ -558,7 +557,7 @@ func TestRecover(t *testing.T) {
 		},
 		"a recovery with the highest counter": {
 			mutate: func(export *apisv1alpha2.APIExport) {
-				export.Status.Identity.Recovery = &identityv1alpha1.Recovery{Counter: math.MaxInt64}
+				export.Status.Identity.Recovery = &identityv1alpha1.Recovery{Counter: identity.MaxGeneration}
 			},
 			configure: func(o *RecoverOptions) { o.MasterKey = encodeKey(identity.PublicKey(newKey(t))) },
 			wantErr:   "cannot be recovered again",

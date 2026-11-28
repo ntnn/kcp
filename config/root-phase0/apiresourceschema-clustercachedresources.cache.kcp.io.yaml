@@ -1,7 +1,7 @@
 apiVersion: apis.kcp.io/v1alpha1
 kind: APIResourceSchema
 metadata:
-  name: v261128-c9b97590b.clustercachedresources.cache.kcp.io
+  name: v261128-5dd8c7898.clustercachedresources.cache.kcp.io
 spec:
   group: cache.kcp.io
   names:
@@ -180,6 +180,7 @@ spec:
                       description: counter orders the recoveries of an identity. The
                         highest counter wins.
                       format: int64
+                      maximum: 9007199254740991
                       minimum: 1
                       type: integer
                     identityHash:
@@ -275,6 +276,7 @@ spec:
                         generation orders the statements of an identity.
                         A statement with a higher generation replaces one with a lower.
                       format: int64
+                      maximum: 9007199254740991
                       minimum: 1
                       type: integer
                     identityHash:
@@ -361,6 +363,7 @@ spec:
                       description: generation is the generation of the transition
                         the proof was made for.
                       format: int64
+                      maximum: 9007199254740991
                       minimum: 1
                       type: integer
                     masterKey:
@@ -605,6 +608,7 @@ spec:
                           generation orders the statements of an identity.
                           A statement with a higher generation replaces one with a lower.
                         format: int64
+                        maximum: 9007199254740991
                         minimum: 1
                         type: integer
                       identityHash:
@@ -700,6 +704,7 @@ spec:
                         generation orders the statements of an identity.
                         A statement with a higher generation replaces one with a lower.
                       format: int64
+                      maximum: 9007199254740991
                       minimum: 1
                       type: integer
                     identityHash:
@@ -796,6 +801,7 @@ spec:
                           generation orders the statements of an identity.
                           A statement with a higher generation replaces one with a lower.
                         format: int64
+                        maximum: 9007199254740991
                         minimum: 1
                         type: integer
                       identityHash:
@@ -887,6 +893,7 @@ spec:
                       description: generation is the generation of the transition
                         the proof was made for.
                       format: int64
+                      maximum: 9007199254740991
                       minimum: 1
                       type: integer
                     masterKey:
@@ -937,6 +944,7 @@ spec:
                       description: counter orders the recoveries of an identity. The
                         highest counter wins.
                       format: int64
+                      maximum: 9007199254740991
                       minimum: 1
                       type: integer
                     identityHash:

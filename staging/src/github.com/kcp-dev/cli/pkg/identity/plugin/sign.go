@@ -21,7 +21,6 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
-	"math"
 
 	"github.com/spf13/cobra"
 
@@ -165,7 +164,7 @@ func signingGeneration(h *holder, state identity.State, err error, key ed25519.P
 	if !public.Equal(state.MasterKey) {
 		return 0, fmt.Errorf("the key in --key is not the current master key of identity %s", h.identityHash)
 	}
-	if state.Generation == math.MaxInt64 {
+	if state.Generation == identity.MaxGeneration {
 		return 0, fmt.Errorf("identity %s is at the highest generation there is: only a recovery starts it again", h.identityHash)
 	}
 	if wanted == 0 {

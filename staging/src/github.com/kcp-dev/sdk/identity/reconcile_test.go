@@ -20,7 +20,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
-	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -1355,12 +1354,12 @@ func TestReconciler_Reconcile_generationExhausted(t *testing.T) {
 	step(t, "the intruder got hold of the master key and names itself with the highest generation", func() {
 		leaked, err := ReadKey(w.secretOf(owner), SecretKeyMaster)
 		require.NoError(t, err)
-		intruder.spec.Statement = new(StatementToAPI(w.fix.statement(leaked, owner.hash, math.MaxInt64, intruder.reference)))
+		intruder.spec.Statement = new(StatementToAPI(w.fix.statement(leaked, owner.hash, MaxGeneration, intruder.reference)))
 		w.settle()
 
 		w.requireValid(intruder)
 		w.requireValid(owner)
-		assert.Equal(t, int64(math.MaxInt64), w.state(owner.hash).Generation)
+		assert.Equal(t, MaxGeneration, w.state(owner.hash).Generation)
 	})
 
 	step(t, "the owner cannot sign the intruder out", func() {

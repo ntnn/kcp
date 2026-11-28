@@ -19,6 +19,7 @@ package identity
 import (
 	"crypto/ed25519"
 	"encoding/base64"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,6 +34,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/wait"
 
 	"github.com/kcp-dev/logicalcluster/v3"
+	adminv1alpha1 "github.com/kcp-dev/sdk/apis/admin/v1alpha1"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	"github.com/kcp-dev/sdk/apis/core"
 	corev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
@@ -266,6 +268,17 @@ func TestRecovery(t *testing.T) {
 		assert.Empty(t, restored.Status.Identity.Evidence)
 		assert.Equal(t, []byte(identity.PublicKey(recovered.key)), restored.Status.Identity.Anchor)
 	}
+	t.Log("The identity view of the instance admin follows the recovery")
+	adminClient, err := kcptesting.AdminWorkspaceClient(cfg)
+	require.NoError(t, err)
+	kcptestinghelpers.Eventually(t, func() (bool, string) {
+		entry, err := adminClient.AdminV1alpha1().APIIdentities().Get(t.Context(), outside.hash, metav1.GetOptions{})
+		if err != nil {
+			return false, err.Error()
+		}
+		return conditions.IsTrue(entry, adminv1alpha1.APIIdentityValid), fmt.Sprintf("conditions: %v", entry.Status.Conditions)
+	}, wait.ForeverTestTimeout, 100*time.Millisecond, "APIIdentity %s", outside.hash)
+
 	t.Log("The pin of the consumer moves to the recovery and its instances are served again")
 	c.eventuallyBinding(t, consumerPath, group, pinnedAtRecovery(1))
 	requireSheriff(t, cfg, consumerPath, group, "before-the-fork")

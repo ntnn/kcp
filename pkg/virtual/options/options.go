@@ -159,6 +159,7 @@ func (o *Options) NewVirtualWorkspaces(
 		config,
 		cacheConfig,
 		cachedKcpInformers,
+		platformKeys,
 	)
 	if err != nil {
 		return nil, err

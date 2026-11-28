@@ -394,6 +394,22 @@ func TestVerify(t *testing.T) {
 			},
 			wantErr: "generation 0 is below 1",
 		},
+		"R7: the highest generation is accepted": {
+			hash: hash,
+			record: Record{
+				Anchor:  fix.anchor(),
+				Current: new(fix.statement(keys[0], hash, MaxGeneration, fix.owner)),
+			},
+			want: expectation{AnchorNative, keys[0], MaxGeneration, []HolderReference{fix.owner}},
+		},
+		"generation that a patch of the holder would not keep": {
+			hash: hash,
+			record: Record{
+				Anchor:  fix.anchor(),
+				Current: new(fix.statement(keys[0], hash, MaxGeneration+1, fix.owner)),
+			},
+			wantErr: "is above 9007199254740991",
+		},
 		"statement with a generation that is not above the last transition": {
 			hash: hash,
 			record: Record{
@@ -536,6 +552,14 @@ func TestVerify(t *testing.T) {
 				Recovery: fix.recovery(fix.platform, hash, 0, keys[3]),
 			},
 			wantErr: "counter 0 is below 1",
+		},
+		"recovery with a counter that a patch of the holder would not keep": {
+			hash: hash,
+			record: Record{
+				Anchor:   PublicKey(keys[3]),
+				Recovery: fix.recovery(fix.platform, hash, MaxGeneration+1, keys[3]),
+			},
+			wantErr: "is above 9007199254740991",
 		},
 		"anchor next to a recovery is not its master key": {
 			hash: hash,

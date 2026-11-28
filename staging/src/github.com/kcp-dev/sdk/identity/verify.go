@@ -32,6 +32,10 @@ const (
 	MaxChainLength = 16
 	// MaxEvidence is the number of statements kept to prove a fork or a conflict.
 	MaxEvidence = 2
+	// MaxGeneration is the highest generation of a statement and the highest counter of a recovery: 2^53 - 1.
+	// A patch of a Kubernetes object passes numbers through a float64, which holds integers exactly up to it.
+	// A higher number could be signed and never stored.
+	MaxGeneration int64 = 1<<53 - 1
 	// MaxReferenceFieldLength bounds every field of a holder reference,
 	// the length of a DNS subdomain name.
 	MaxReferenceFieldLength = 253
@@ -471,6 +475,9 @@ func checkStatement(identityHash string, statement SignedStatement) error {
 	if statement.Generation < 1 {
 		return fmt.Errorf("generation %d is below 1", statement.Generation)
 	}
+	if statement.Generation > MaxGeneration {
+		return fmt.Errorf("generation %d is above %d", statement.Generation, MaxGeneration)
+	}
 	if err := checkMembers(statement.Members); err != nil {
 		return err
 	}
@@ -518,6 +525,9 @@ func checkRecovery(identityHash string, recovery Recovery, platformKeys []ed2551
 	}
 	if recovery.Counter < 1 {
 		return fmt.Errorf("counter %d is below 1", recovery.Counter)
+	}
+	if recovery.Counter > MaxGeneration {
+		return fmt.Errorf("counter %d is above %d", recovery.Counter, MaxGeneration)
 	}
 	if len(recovery.MasterKey) != ed25519.PublicKeySize {
 		return fmt.Errorf("master key has %d bytes, expected %d", len(recovery.MasterKey), ed25519.PublicKeySize)

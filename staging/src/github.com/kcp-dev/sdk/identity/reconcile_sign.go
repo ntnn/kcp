@@ -23,7 +23,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 
 	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
@@ -116,8 +115,8 @@ const (
 // It returns false when the identity is at the highest generation there is;
 // the generation returned is then that highest one.
 func (run *pass) nextGeneration() (int64, bool) {
-	if run.state.Generation == math.MaxInt64 {
-		return math.MaxInt64, false
+	if run.state.Generation >= MaxGeneration {
+		return MaxGeneration, false
 	}
 	return run.state.Generation + 1, true
 }

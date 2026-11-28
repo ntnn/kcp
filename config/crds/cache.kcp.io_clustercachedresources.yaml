@@ -185,6 +185,7 @@ spec:
                         description: counter orders the recoveries of an identity.
                           The highest counter wins.
                         format: int64
+                        maximum: 9007199254740991
                         minimum: 1
                         type: integer
                       identityHash:
@@ -281,6 +282,7 @@ spec:
                           generation orders the statements of an identity.
                           A statement with a higher generation replaces one with a lower.
                         format: int64
+                        maximum: 9007199254740991
                         minimum: 1
                         type: integer
                       identityHash:
@@ -368,6 +370,7 @@ spec:
                         description: generation is the generation of the transition
                           the proof was made for.
                         format: int64
+                        maximum: 9007199254740991
                         minimum: 1
                         type: integer
                       masterKey:
@@ -614,6 +617,7 @@ spec:
                             generation orders the statements of an identity.
                             A statement with a higher generation replaces one with a lower.
                           format: int64
+                          maximum: 9007199254740991
                           minimum: 1
                           type: integer
                         identityHash:
@@ -711,6 +715,7 @@ spec:
                           generation orders the statements of an identity.
                           A statement with a higher generation replaces one with a lower.
                         format: int64
+                        maximum: 9007199254740991
                         minimum: 1
                         type: integer
                       identityHash:
@@ -808,6 +813,7 @@ spec:
                             generation orders the statements of an identity.
                             A statement with a higher generation replaces one with a lower.
                           format: int64
+                          maximum: 9007199254740991
                           minimum: 1
                           type: integer
                         identityHash:
@@ -901,6 +907,7 @@ spec:
                         description: generation is the generation of the transition
                           the proof was made for.
                         format: int64
+                        maximum: 9007199254740991
                         minimum: 1
                         type: integer
                       masterKey:
@@ -951,6 +958,7 @@ spec:
                         description: counter orders the recoveries of an identity.
                           The highest counter wins.
                         format: int64
+                        maximum: 9007199254740991
                         minimum: 1
                         type: integer
                       identityHash:

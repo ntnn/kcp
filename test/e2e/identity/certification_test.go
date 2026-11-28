@@ -82,19 +82,16 @@ func ghostContext(ctx context.Context) context.Context {
 	return cacheclient.WithShardInContext(ctx, shard.New(ghostShard))
 }
 
-// writeGhostExport writes an APIExport no shard has into the cache server, with the status as given.
-// It replaces one written before.
-func (writer cacheWriter) writeGhostExport(t *testing.T, name string, status apisv1alpha2.APIExportStatus) {
+// writeExport writes an APIExport into the cache server, in the logical cluster given, under the shard that does not exist.
+// It replaces one written there before. No shard has the export; every shard sees it.
+func (writer cacheWriter) writeExport(t *testing.T, cluster logicalcluster.Name, export *apisv1alpha2.APIExport) {
 	t.Helper()
 
-	exports := writer.kcp.Cluster(logicalcluster.NewPath(ghostCluster)).ApisV1alpha2().APIExports()
-	err := exports.Delete(ghostContext(t.Context()), name, metav1.DeleteOptions{})
+	exports := writer.kcp.Cluster(cluster.Path()).ApisV1alpha2().APIExports()
+	err := exports.Delete(ghostContext(t.Context()), export.Name, metav1.DeleteOptions{})
 	require.True(t, err == nil || apierrors.IsNotFound(err), "deleting the ghost APIExport: %v", err)
 	kcptestinghelpers.Eventually(t, func() (bool, string) {
-		_, err := exports.Create(ghostContext(t.Context()), &apisv1alpha2.APIExport{
-			ObjectMeta: metav1.ObjectMeta{Name: name},
-			Status:     status,
-		}, metav1.CreateOptions{})
+		_, err := exports.Create(ghostContext(t.Context()), export, metav1.CreateOptions{})
 		if err != nil {
 			return false, err.Error()
 		}
@@ -102,7 +99,17 @@ func (writer cacheWriter) writeGhostExport(t *testing.T, name string, status api
 	}, 30*time.Second, 100*time.Millisecond, "writing the ghost APIExport")
 	t.Cleanup(func() {
 		//nolint:usetesting // the context of the test is done when its cleanups run
-		_ = exports.Delete(ghostContext(context.Background()), name, metav1.DeleteOptions{})
+		_ = exports.Delete(ghostContext(context.Background()), export.Name, metav1.DeleteOptions{})
+	})
+}
+
+// writeGhostExport writes an APIExport with the status into a logical cluster that does not exist.
+func (writer cacheWriter) writeGhostExport(t *testing.T, name string, status apisv1alpha2.APIExportStatus) {
+	t.Helper()
+
+	writer.writeExport(t, ghostCluster, &apisv1alpha2.APIExport{
+		ObjectMeta: metav1.ObjectMeta{Name: name},
+		Status:     status,
 	})
 }
 

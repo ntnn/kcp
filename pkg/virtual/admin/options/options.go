@@ -17,6 +17,7 @@ limitations under the License.
 package options
 
 import (
+	"crypto/ed25519"
 	"path"
 
 	"github.com/spf13/pflag"
@@ -51,6 +52,7 @@ func (o *Admin) NewAdmin(
 	_ *rest.Config,
 	cacheConfig *rest.Config,
 	cachedKcpInformers kcpinformers.SharedInformerFactory,
+	identityPlatformKeys []ed25519.PublicKey,
 ) ([]rootapiserver.NamedVirtualWorkspace, error) {
 	// We assume the cacheConfig already has the cache-related roundtrippers applied.
 	cacheDynamicClusterClient, err := kcpdynamic.NewForConfig(cacheConfig)
@@ -62,7 +64,7 @@ func (o *Admin) NewAdmin(
 	// to the cache server.
 	identities := apiidentity.NewProjector(apiidentity.IsCoreExport)
 	if kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.IdentityStatements) {
-		identities.UseStatements(nil)
+		identities.UseStatements(identityPlatformKeys)
 	}
 	registration, err := cachedKcpInformers.Apis().V1alpha2().APIExports().Informer().AddEventHandler(identities)
 	if err != nil {

@@ -73,6 +73,7 @@ type Statement struct {
 	//
 	// +required
 	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=9007199254740991
 	Generation int64 `json:"generation"`
 
 	// masterKey is the public key that signed the statement.
@@ -175,6 +176,7 @@ type Recovery struct {
 	//
 	// +required
 	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=9007199254740991
 	Counter int64 `json:"counter"`
 
 	// masterKey is the public key that is master key from here on.
@@ -210,6 +212,7 @@ type KeyOffer struct {
 	//
 	// +required
 	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=9007199254740991
 	Generation int64 `json:"generation"`
 
 	// proof is the signature of masterKey over identity hash and generation.
