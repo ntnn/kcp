@@ -344,6 +344,9 @@ func verifyNext(chain []node, event Event, lim limits, sealOf func(recovery node
 	}
 
 	if event.Recovery != nil {
+		if len(event.Signature) != 0 {
+			return node{}, fmt.Errorf("%w: a recovery event carries no signature", ErrInvalidEvent)
+		}
 		link.seal, err = sealOf(link)
 		if err != nil {
 			return node{}, err
