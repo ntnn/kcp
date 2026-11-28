@@ -19,6 +19,7 @@ package identity
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -163,7 +164,9 @@ func TestNamedHolder(t *testing.T) {
 		if err == nil {
 			return false, "the resource bound from the removed holder is still served"
 		}
-		return true, err.Error()
+		// Unavailable, not gone: a 404 would let the garbage collector delete what depends on the objects.
+		// The custom resource handler turns every error of the CRD lister but a 404 into a 500.
+		return !apierrors.IsNotFound(err) && strings.Contains(err.Error(), "is currently unavailable"), err.Error()
 	}, wait.ForeverTestTimeout, 100*time.Millisecond)
 
 	t.Log("The owner keeps serving")

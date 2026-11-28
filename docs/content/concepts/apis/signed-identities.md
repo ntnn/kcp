@@ -125,7 +125,8 @@ Knowing the hash is not enough to join an identity. The hash is public.
 Remove it from `spec.identity.members`. The controller signs a statement without it.
 
 - Its virtual workspace stops serving the identity.
-- `APIBindings` to it report `APIExportValid=False` with reason `IdentityNotServed` and their resources answer `503`.
+- `APIBindings` to it report `APIExportValid=False` with reason `IdentityNotServed`. Requests for their resources
+  fail with "is currently unavailable" (`500`), not with `404`: the objects are not gone.
 - An older statement that still names it is ignored, wherever it is presented.
 
 A shard stops serving the holder when the statement reaches it through the cache server.
