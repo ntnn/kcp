@@ -123,6 +123,23 @@ func (resolver *Resolver) Resolve(identityHash string, extra ...Record) (Resolut
 	return resolution, nil
 }
 
+// Holders returns what every holder of the identity publishes, unverified,
+// ordered by logical cluster and name.
+func (resolver *Resolver) Holders(identityHash string) ([]Published, error) {
+	if identityHash == "" {
+		return nil, nil
+	}
+	holders, err := resolver.holders(identityHash)
+	if err != nil {
+		return nil, err
+	}
+	published := make([]Published, 0, len(holders))
+	for _, holder := range holders {
+		published = append(published, Publish(holder))
+	}
+	return published, nil
+}
+
 // holders returns the holders of every registered kind, ordered by logical cluster and name.
 func (resolver *Resolver) holders(identityHash string) ([]Holder, error) {
 	resolver.mu.RLock()

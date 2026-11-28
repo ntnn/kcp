@@ -26,4 +26,10 @@ limitations under the License.
 //
 // Nothing here trusts a status field or a condition:
 // every claim is accepted because a signature verifies.
+//
+// Verify and Merge turn what holders publish into a State.
+// The Resolver does that for the holders of all shards and answers who may serve an identity.
+// The Reconciler keeps one holder in line with its spec and with the other holders;
+// it is the only part that reads a private key.
+// A Pin is what a consumer keeps to refuse an older or a foreign state.
 package identity
