@@ -20,6 +20,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -137,18 +138,6 @@ func newLegacy(t *testing.T, c clients) legacy {
 	return l
 }
 
-// certificationFor returns the seal that ties a legacy hash to its inception event.
-func certificationFor(t *testing.T, hash string, inception identity.Event) identity.Seal {
-	t.Helper()
-	digest, err := identity.Digest(inception)
-	require.NoError(t, err)
-	return identity.Seal{
-		Type:         identity.SealCertification,
-		IdentityHash: hash,
-		Digest:       digest,
-	}
-}
-
 // cacheReplica is the replica of an APIExport in the cache server, written with the
 // credentials of the cache server itself: what an attacker with write access to the
 // cache server can do.
@@ -238,9 +227,15 @@ func TestCertification(t *testing.T) {
 	assert.Len(t, invalid.Status.Identity.Fork, 2, "both inception events are kept as evidence")
 
 	t.Log("F16, A9: the platform log certifies the inception event of the legacy key: the identity is valid and verified on both shards")
-	platform := newPlatformLog(t)
-	platform.seal(certificationFor(t, l.hash, l.inception))
-	platform.write(file)
+	// The instance admin does it with the CLI, which reads the key of the holder,
+	// checks the hash against it and derives the inception event.
+	platformFiles := []string{"--platform-log-file=" + file, "--platform-key-file=" + filepath.Join(t.TempDir(), "platform.key")}
+	_, err := runCLI(t, append([]string{"platform", "init"}, platformFiles...)...)
+	require.NoError(t, err)
+	_, err = c.cli(t, attackerWorkspace, append([]string{"certify", "cowboys"}, platformFiles...)...)
+	require.Error(t, err, "an object that does not exist is not certified")
+	_, err = c.cli(t, l.first, append([]string{"certify", "cowboys"}, platformFiles...)...)
+	require.NoError(t, err)
 	for _, path := range []logicalcluster.Path{l.first, l.second} {
 		export := c.export(t, path, "cowboys", func(export *apisv1alpha2.APIExport) (bool, string) {
 			if ok, reason := identityValid(export); !ok {
@@ -407,18 +402,26 @@ func TestLegacyUpgrade(t *testing.T) {
 	c.export(t, leaked, "cowboys", hasReason(apisv1alpha2.APIExportIdentityValid, identityv1alpha1.ForkedReason))
 
 	t.Log("A4: a recovery sealed in the platform log restores the owner and its other export")
-	spare := c.export(t, owner, "cowboys", forked).Status.Identity.SuccessorKeyDigest
-	require.NotEmpty(t, spare)
-	recovery := recoveryFor(t, inception, spare, c.reference(t, owner, "cowboys"), siblingRef)
-	platform := newPlatformLog(t)
-	platform.seal(recoverySealFor(t, hash, recovery))
-	platform.write(file)
-	c.update(t, owner, "cowboys", func(export *apisv1alpha2.APIExport) {
-		export.Spec.Identity.Recovery = identity.EventsToAPI([]identity.Event{recovery})
+	// The instance admin does it with the CLI: the recovery event follows the last
+	// event the owner stores, names the owner and the members of its spec and
+	// commits to the key the owner published.
+	platformFiles := []string{"--platform-log-file=" + file, "--platform-key-file=" + filepath.Join(t.TempDir(), "platform.key")}
+	_, err = runCLI(t, append([]string{"platform", "init"}, platformFiles...)...)
+	require.NoError(t, err)
+	_, err = c.cli(t, owner, append([]string{"recover", "cowboys"}, platformFiles...)...)
+	require.NoError(t, err)
+	written := c.export(t, owner, "cowboys", func(export *apisv1alpha2.APIExport) (bool, string) {
+		return len(export.Spec.Identity.Recovery) == 1, "the recovery event is not in the spec"
 	})
+	recovery := identity.EventsFromAPI(written.Spec.Identity.Recovery)[0]
+	require.NotNil(t, recovery.Recovery)
+	assert.Equal(t, []identity.HolderReference{
+		identity.ReferenceFromAPI(c.reference(t, owner, "cowboys")),
+		identity.ReferenceFromAPI(siblingRef),
+	}, recovery.Recovery.Members)
 	recovered := c.export(t, owner, "cowboys", recoveredWith(t, recovery))
 	assert.Equal(t, hash, recovered.Status.IdentityHash, "the hash is unchanged from before the gate to after the recovery")
-	assert.Equal(t, identity.KindCertified, stateWith(t, recovered, platform).Kind, "the recovery confirms the chain below it")
+	assert.Equal(t, identity.KindCertified, stateWith(t, recovered, file).Kind, "the recovery confirms the chain below it")
 	c.export(t, sibling, "cowboys", recoveredWith(t, recovery))
 	c.export(t, leaked, "cowboys", hasReason(apisv1alpha2.APIExportIdentityValid, identityv1alpha1.NotMemberReason))
 	requireInstances(c)
@@ -427,10 +430,14 @@ func TestLegacyUpgrade(t *testing.T) {
 	}
 }
 
-// stateWith verifies the log in the status of the APIExport against a platform log.
-func stateWith(t *testing.T, export *apisv1alpha2.APIExport, platform *platformLog) identity.State {
+// stateWith verifies the log in the status of the APIExport against the platform log in the file.
+func stateWith(t *testing.T, export *apisv1alpha2.APIExport, file string) identity.State {
 	t.Helper()
-	verified, err := identity.VerifyPlatform(platform.log)
+	data, err := os.ReadFile(file)
+	require.NoError(t, err)
+	log, err := identity.ParsePlatformLog(data)
+	require.NoError(t, err)
+	verified, err := identity.VerifyPlatform(log)
 	require.NoError(t, err)
 	state, err := identity.Verify(export.Status.IdentityHash, logOf(export), verified)
 	require.NoError(t, err)

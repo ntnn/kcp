@@ -23,6 +23,8 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -498,6 +500,24 @@ func (c clients) reference(t *testing.T, path logicalcluster.Path, name string) 
 		Cluster:  c.clusterName(t, path),
 		Name:     name,
 	}
+}
+
+// runCLI runs "kubectl-kcp identity" with the arguments and returns what it printed.
+func runCLI(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	binaries, err := kcptestinghelpers.RepositoryBinDir()
+	require.NoError(t, err)
+	command := append([]string{"identity"}, args...)
+	output, err := exec.CommandContext(t.Context(), filepath.Join(binaries, "kubectl-kcp"), command...).CombinedOutput()
+	t.Logf("kubectl-kcp %s:\n%s", strings.Join(command, " "), output)
+	return string(output), err
+}
+
+// cli runs "kubectl-kcp identity" with the arguments as kcp-admin in the workspace
+// and returns what it printed.
+func (c clients) cli(t *testing.T, workspace logicalcluster.Path, args ...string) (string, error) {
+	t.Helper()
+	return runCLI(t, append(args, "--kubeconfig="+c.server.KubeconfigPath(), "--workspace=:"+workspace.String())...)
 }
 
 // installSchema installs the cowboys APIResourceSchema into the workspace.

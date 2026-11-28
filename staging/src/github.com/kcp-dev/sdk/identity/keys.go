@@ -197,34 +197,43 @@ func (keys Keys) Retired(log Log) []string {
 	return retired
 }
 
+// generateKey returns a new private key from random.
+func generateKey(random io.Reader) (ed25519.PrivateKey, error) {
+	seed := make([]byte, ed25519.SeedSize)
+	if _, err := io.ReadFull(random, seed); err != nil {
+		return nil, fmt.Errorf("generating key: %w", err)
+	}
+	return ed25519.NewKeyFromSeed(seed), nil
+}
+
 // AddKey generates a private key from random, stores it in secret
 // and returns the digest of its public key.
 func AddKey(secret *corev1.Secret, random io.Reader) (string, error) {
-	seed := make([]byte, ed25519.SeedSize)
-	if _, err := io.ReadFull(random, seed); err != nil {
-		return "", fmt.Errorf("generating identity key: %w", err)
+	key, err := generateKey(random)
+	if err != nil {
+		return "", err
 	}
-	digest := KeyDigest(publicOf(ed25519.NewKeyFromSeed(seed)))
+	digest := KeyDigest(publicOf(key))
 
 	if secret.Data == nil {
 		secret.Data = map[string][]byte{}
 	}
-	secret.Data[SecretKeyPrefix+digest] = []byte(hex.EncodeToString(seed))
+	secret.Data[SecretKeyPrefix+digest] = []byte(hex.EncodeToString(key.Seed()))
 	return digest, nil
 }
 
 // AddSharedMemberKey generates the shared member key of a native identity from random,
 // stores it in secret and returns its public key.
 func AddSharedMemberKey(secret *corev1.Secret, random io.Reader) (ed25519.PublicKey, error) {
-	seed := make([]byte, ed25519.SeedSize)
-	if _, err := io.ReadFull(random, seed); err != nil {
-		return nil, fmt.Errorf("generating shared member key: %w", err)
+	key, err := generateKey(random)
+	if err != nil {
+		return nil, err
 	}
 	if secret.Data == nil {
 		secret.Data = map[string][]byte{}
 	}
-	secret.Data[SecretSharedMember] = []byte(hex.EncodeToString(seed))
-	return publicOf(ed25519.NewKeyFromSeed(seed)), nil
+	secret.Data[SecretSharedMember] = []byte(hex.EncodeToString(key.Seed()))
+	return publicOf(key), nil
 }
 
 // SetInception stores the inception event of a native identity in secret.

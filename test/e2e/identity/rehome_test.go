@@ -101,13 +101,16 @@ func newRehoming(t *testing.T) rehoming {
 	return r
 }
 
-// handOver names the successor in the spec of the old export.
+// handOver names the successor in the spec of the old export, as its owner does: with
+// the CLI, which reads the key of the successor from the workspace of the successor.
 func (r rehoming) handOver(t *testing.T) {
 	t.Helper()
-	r.c.update(t, r.oldHome, "cowboys", func(export *apisv1alpha2.APIExport) {
-		successor := r.successor
-		export.Spec.Identity.Successor = &successor
+	_, err := r.c.cli(t, r.oldHome, "handover", "cowboys", "--successor-workspace="+r.newHome.String())
+	require.NoError(t, err)
+	handing := r.c.export(t, r.oldHome, "cowboys", func(export *apisv1alpha2.APIExport) (bool, string) {
+		return export.Spec.Identity.Successor != nil, "the successor is not named"
 	})
+	require.Equal(t, r.successor, *handing.Spec.Identity.Successor)
 }
 
 // handedOver accepts an export whose last event commits to the key of the successor.
