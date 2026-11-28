@@ -56,6 +56,7 @@ func NewRecoverOptions(streams genericclioptions.IOStreams) *RecoverOptions {
 func (o *RecoverOptions) BindFlags(cmd *cobra.Command) {
 	o.Options.BindFlags(cmd)
 	o.bindPrintFlag(cmd)
+	o.bindPlatformKeysFlag(cmd)
 	cmd.Flags().StringVar(&o.PlatformKeyFile, "platform-key", o.PlatformKeyFile, "File with a platform private key of the instance, as written by keygen.")
 	cmd.Flags().StringVar(&o.MasterKey, "master-key", o.MasterKey, "Public key the identity starts again from, in base64. It must be a key that was never a master key of the identity.")
 	cmd.Flags().StringVar(&o.MasterKeyFile, "master-key-file", o.MasterKeyFile, "File with the public key the identity starts again from, as a PEM block of type PUBLIC KEY.")
@@ -90,6 +91,9 @@ func (o *RecoverOptions) Validate() error {
 func (o *RecoverOptions) Run(ctx context.Context) error {
 	platformKey, err := readPrivateKey(o.PlatformKeyFile)
 	if err != nil {
+		return err
+	}
+	if err := o.checkPlatformKey(platformKey); err != nil {
 		return err
 	}
 	h, err := o.holder(ctx)
@@ -134,6 +138,7 @@ func (o *RecoverOptions) Run(ctx context.Context) error {
 	if !o.Print {
 		fmt.Fprintf(o.Out, "Signed recovery %d of identity %s to master key %s with %d named holder(s) on %s %s.\n",
 			counter, h.identityHash, encodeKey(masterKey), len(members), h.kind.resource, h.name)
+		fmt.Fprintln(o.Out, platformKeyNote)
 	}
 	return nil
 }

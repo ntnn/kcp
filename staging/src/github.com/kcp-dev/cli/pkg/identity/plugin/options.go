@@ -18,6 +18,7 @@ package plugin
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"net/url"
@@ -76,7 +77,30 @@ func (o *holderOptions) state(h *holder) (identity.State, error) {
 	if err != nil {
 		return identity.State{}, err
 	}
-	return verifiedState(h, platformKeys)
+	state, err := verifiedState(h, platformKeys)
+	if err != nil && o.PlatformKeysFile == "" && h.status != nil && (h.status.Certification != nil || h.status.Recovery != nil) {
+		return identity.State{}, fmt.Errorf("%w (the identity has a certification or a recovery: give --platform-keys-file to verify it)", err)
+	}
+	return state, err
+}
+
+// checkPlatformKey refuses a key that is not in the platform key file given with --platform-keys-file.
+// Without the flag nothing is checked here: kcp refuses what a key outside of its file signed.
+func (o *holderOptions) checkPlatformKey(key ed25519.PrivateKey) error {
+	if o.PlatformKeysFile == "" {
+		return nil
+	}
+	platformKeys, err := identity.LoadPlatformKeys(o.PlatformKeysFile)
+	if err != nil {
+		return err
+	}
+	public := identity.PublicKey(key)
+	for _, platformKey := range platformKeys {
+		if public.Equal(platformKey) {
+			return nil
+		}
+	}
+	return fmt.Errorf("the key in --platform-key is not in %s", o.PlatformKeysFile)
 }
 
 // Complete reads the kind and the name of the holder from the arguments and connects to its workspace.
@@ -149,3 +173,6 @@ func (o *holderOptions) apply(ctx context.Context, fields map[string]any) error 
 	}
 	return nil
 }
+
+// platformKeyNote tells the instance admin how to see whether kcp took what a platform key signed.
+const platformKeyNote = "kcp takes it when the key is a platform key of the instance; otherwise the IdentityIntentApplied condition of the holder says why not."

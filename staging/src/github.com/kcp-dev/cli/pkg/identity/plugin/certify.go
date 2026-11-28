@@ -47,6 +47,7 @@ func NewCertifyOptions(streams genericclioptions.IOStreams) *CertifyOptions {
 func (o *CertifyOptions) BindFlags(cmd *cobra.Command) {
 	o.Options.BindFlags(cmd)
 	o.bindPrintFlag(cmd)
+	o.bindPlatformKeysFlag(cmd)
 	cmd.Flags().StringVar(&o.PlatformKeyFile, "platform-key", o.PlatformKeyFile, "File with a platform private key of the instance, as written by keygen.")
 }
 
@@ -64,6 +65,9 @@ func (o *CertifyOptions) Validate() error {
 func (o *CertifyOptions) Run(ctx context.Context) error {
 	platformKey, err := readPrivateKey(o.PlatformKeyFile)
 	if err != nil {
+		return err
+	}
+	if err := o.checkPlatformKey(platformKey); err != nil {
 		return err
 	}
 	h, err := o.holder(ctx)
@@ -85,7 +89,8 @@ func (o *CertifyOptions) Run(ctx context.Context) error {
 		return err
 	}
 	if !o.Print {
-		fmt.Fprintf(o.Out, "Certified anchor %s of identity %s on %s %s.\n", encodeKey(anchor), h.identityHash, h.kind.resource, h.name)
+		fmt.Fprintf(o.Out, "Signed a certification of anchor %s of identity %s on %s %s.\n", encodeKey(anchor), h.identityHash, h.kind.resource, h.name)
+		fmt.Fprintln(o.Out, platformKeyNote)
 	}
 	return nil
 }

@@ -367,7 +367,7 @@ func TestShow(t *testing.T) {
 		export = publish(t, export)
 
 		w := newWorld(t, []runtime.Object{export})
-		require.ErrorContains(t, run(w, ""), "not signed by a platform key")
+		require.ErrorContains(t, run(w, ""), "give --platform-keys-file")
 
 		w = newWorld(t, []runtime.Object{export})
 		require.NoError(t, run(w, writePublicKeys(t, platform)))
@@ -415,6 +415,18 @@ func TestCertify(t *testing.T) {
 		}
 		return o.Run(t.Context())
 	}
+
+	t.Run("a key that is not in the platform key file signs nothing", func(t *testing.T) {
+		t.Parallel()
+
+		export, secret := legacyExport(t, "legacy-key")
+		w := newWorld(t, []runtime.Object{export}, secret)
+		o := &CertifyOptions{holderOptions: w.options(ownerCluster), PlatformKeyFile: writeKey(t, newKey(t))}
+		o.PlatformKeysFile = writePublicKeys(t, platform)
+		require.NoError(t, o.Complete([]string{"apiexport", exportName}))
+		require.ErrorContains(t, o.Run(t.Context()), "is not in")
+		assert.Nil(t, w.export(ownerCluster).Spec.Identity.Certification)
+	})
 
 	t.Run("a legacy identity is certified", func(t *testing.T) {
 		t.Parallel()
@@ -536,6 +548,13 @@ func TestRecover(t *testing.T) {
 		configure func(*RecoverOptions)
 		wantErr   string
 	}{
+		"a key that is not in the platform key file": {
+			configure: func(o *RecoverOptions) {
+				o.MasterKey = encodeKey(identity.PublicKey(newKey(t)))
+				o.PlatformKeysFile = writePublicKeys(t, newKey(t))
+			},
+			wantErr: "is not in",
+		},
 		"no key to recover to": {
 			configure: func(*RecoverOptions) {},
 			wantErr:   "exactly one of",

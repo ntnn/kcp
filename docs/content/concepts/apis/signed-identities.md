@@ -335,6 +335,7 @@ kubectl kcp identity certify apiexport widgets --platform-key platform.pem
 
 The command reads the secret, checks that it gives the identity hash, derives the anchor from it and signs
 `{identity hash, anchor}`. It refuses when the holder publishes another anchor than its secret gives.
+With `--platform-keys-file` it also refuses a key that is not in that file.
 `IdentityAnchorVerified` becomes true on every holder of the identity on every shard.
 
 ### Recovering an identity
@@ -387,7 +388,12 @@ kcp does not check:
 - **The location of an object.** A user cannot create an object in a foreign logical cluster, so a user cannot forge
   the location a statement names. A shard process that lies about it can.
 - **The platform keys.** They are the root of certification and recovery.
-- **Who holds the current master key.** Possession is control of the identity.
+- **Who holds the current master key.** Possession is control of the identity. Whoever can read the identity secret
+  has the key. That includes an `APIExport` of someone else whose permission claim on `secrets` was accepted by an
+  `APIBinding` in the workspace of the holder. Keep the master key [outside of kcp](#keep-the-master-key-outside-of-kcp)
+  where that matters.
+- **The spec of a holder.** Signatures cover who may serve an identity, not what an `APIExport` exports. Other shards
+  read the schemas and permission claims of an `APIExport` from the cache server as it has them.
 - **Propagation.** A revoked holder is served on a shard until the newer statement arrives there.
 - **A legacy identity before its certification.**
 - **Time.** Statements do not expire.
@@ -415,4 +421,6 @@ kcp does not check:
   `kcp.io/identity/legacy-master-key/v1`.
 - Identity secret entries: `key` (legacy key), `master-key`, `next-master-key`.
 - Limits: 32 named holders, 16 transitions per chain, generation and recovery counter up to 2^53 - 1.
-- A user cannot write the status of an `APIExport`, an `APIBinding` or a `ClusterCachedResource`.
+- A user cannot write the status of an `APIExport`, an `APIBinding` or a `ClusterCachedResource`. The annotations
+  `apis.v1alpha2.kcp.io/status-identity` and `apis.v1alpha2.kcp.io/status-identity-pins`, which carry status while an
+  object is read as `v1alpha1`, can be written back unchanged only.
