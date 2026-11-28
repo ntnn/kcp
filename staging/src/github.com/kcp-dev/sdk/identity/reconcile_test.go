@@ -19,6 +19,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"maps"
 	"strconv"
 	"testing"
 
@@ -563,6 +564,83 @@ func TestReconciler_Reconcile_keyMovedOut(t *testing.T) {
 		assert.Equal(t, published, a.Status().SuccessorKeyDigest, "the published digest stays")
 		assert.Equal(t, identityv1alpha1.KeyMissingReason, reasonOf(a, identityv1alpha1.KeyAvailable))
 	}
+}
+
+// S26: a recovery gives the identity back for good only when it commits to a key
+// generated after the secret leaked.
+func TestReconciler_Reconcile_replaceSuccessorKey(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]struct {
+		replace bool
+		// sequence is the position of the last event after the thief asked to rotate.
+		sequence int64
+	}{
+		"the recovery commits to a key the thief has a copy of: the thief rotates": {
+			sequence: 2,
+		},
+		"the owner replaces the key first: the thief has nothing to rotate with": {
+			replace:  true,
+			sequence: 1,
+		},
+	}
+
+	for title, cas := range cases {
+		t.Run(title, func(t *testing.T) {
+			t.Parallel()
+
+			w := newWorld(t)
+			a := w.add("a", "")
+			w.settle(a)
+			hash := a.IdentityHash()
+			inception := LogFromStatus(a.Status()).Events[0]
+
+			// The secret leaks: the thief has every key in it, the spare key included.
+			thief := w.add("thief", "")
+			w.secret(thief).Data = maps.Clone(w.secret(a).Data)
+			w.settle(a, thief)
+			require.True(t, isTrue(thief, apisv1alpha2.APIExportIdentityValid), "a copy of the secret makes a member")
+
+			leaked := a.Status().SuccessorKeyDigest
+			if cas.replace {
+				a.export.Annotations[identityv1alpha1.ReplaceSuccessorKeyAnnotation] = leaked
+				w.settle(a)
+				require.NotEqual(t, leaked, a.Status().SuccessorKeyDigest)
+				require.NotContains(t, w.secret(a).Data, SecretKeyPrefix+leaked, "the discarded key is deleted")
+				require.Contains(t, w.secret(a).Data, SecretKeyPrefix+a.Status().SuccessorKeyDigest)
+
+				replaced := a.Status().SuccessorKeyDigest
+				w.settle(a)
+				require.Equal(t, replaced, a.Status().SuccessorKeyDigest, "one request replaces once")
+			}
+
+			recovery := newRecovery(t, inception, nil, func(body *Recovery) {
+				body.NextKeyDigests = []string{a.Status().SuccessorKeyDigest}
+				body.Members = []HolderReference{holderRef("a")}
+			})
+			w.platform = newPlatform(t, recoverySeal(t, hash, recovery))
+			a.export.Spec.Identity.Recovery = EventsToAPI([]Event{recovery})
+			w.settle(a, thief)
+			require.Equal(t, int64(1), w.state(a).Sequence)
+			require.Equal(t, identityv1alpha1.NotMemberReason, reasonOf(thief, apisv1alpha2.APIExportIdentityValid),
+				"a recovery event carries no shared member key")
+
+			thief.export.Annotations[identityv1alpha1.RotateAnnotation] = "1"
+			w.settle(thief, a)
+			assert.Equal(t, cas.sequence, w.state(a).Sequence)
+			assert.Equal(t, cas.replace, isTrue(a, apisv1alpha2.APIExportIdentityValid))
+		})
+	}
+
+	// A key an event committed to is the next key: a request cannot discard it.
+	w := newWorld(t)
+	a := w.add("a", "")
+	w.settle(a)
+	committed := w.state(a).NextKeyDigests[0]
+	a.export.Annotations[identityv1alpha1.ReplaceSuccessorKeyAnnotation] = committed
+	w.settle(a)
+	assert.Contains(t, w.secret(a).Data, SecretKeyPrefix+committed)
+	assert.Equal(t, 2, w.keyCount(a))
 }
 
 // F23, S3: revoking the shared secret removes holders that only have a copy of it.

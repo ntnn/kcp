@@ -128,8 +128,9 @@ var (
 		exact(unreserved, apisv1alpha2.APIExportEndpointSliceSkipAnnotation),
 
 		// set by the owner of an APIExport or ClusterCachedResource to ask for
-		// a rotation of the key of its identity
+		// a rotation of the key of its identity or for a new successor key
 		exact(unreserved, identityv1alpha1.RotateAnnotation),
+		exact(unreserved, identityv1alpha1.ReplaceSuccessorKeyAnnotation),
 
 		// inactive needs to be let through here, since it is guarded by
 		// logicalcluster admission plugin

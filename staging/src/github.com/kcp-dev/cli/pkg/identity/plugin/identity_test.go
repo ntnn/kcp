@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -309,6 +310,22 @@ func TestHandoverOptions_Validate(t *testing.T) {
 	require.Error(t, (&HandoverOptions{HolderOptions: holderOpts, SuccessorWorkspace: "root:new"}).Validate())
 }
 
+// publishKey does what the controller of a holder does when it is asked to replace
+// the successor key with the digest discarded: it publishes the digest replacement.
+func publishKey(t *testing.T, client dynamic.Interface, name, discarded, replacement string) {
+	t.Helper()
+	resource := client.Resource(holderResources["apiexports"])
+	for t.Context().Err() == nil {
+		object, err := resource.Get(t.Context(), name, metav1.GetOptions{})
+		if err == nil && object.GetAnnotations()[identityv1alpha1.ReplaceSuccessorKeyAnnotation] == discarded {
+			_ = unstructured.SetNestedField(object.Object, replacement, "status", "identity", "successorKeyDigest")
+			_, _ = resource.Update(t.Context(), object, metav1.UpdateOptions{})
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // F14 through the CLI: the recovery event the command writes and seals restores a forked identity.
 func TestRecover(t *testing.T) {
 	t.Parallel()
@@ -323,8 +340,11 @@ func TestRecover(t *testing.T) {
 		export.Spec.Identity.Members = []identityv1alpha1.HolderReference{identity.ReferenceToAPI(second)}
 	}))
 	holderOpts, out := newHolderOptions("widgets", workspaces{"": current})
-	opts := &SealOptions{HolderOptions: holderOpts, PlatformOptions: platform}
+	opts := &SealOptions{HolderOptions: holderOpts, PlatformOptions: platform, KeyTimeout: time.Minute}
 	require.NoError(t, opts.Validate())
+
+	fresh := newKeyDigest(t)
+	go publishKey(t, current, "widgets", spare, fresh)
 	require.NoError(t, opts.Recover(t.Context()))
 
 	export := getExport(t, current, "widgets")
@@ -339,7 +359,8 @@ func TestRecover(t *testing.T) {
 	assert.Equal(t, int64(1), state.Sequence)
 	assert.Equal(t, []identity.HolderReference{first, second}, state.Members,
 		"the holder is the first member, the members of its spec follow")
-	assert.Equal(t, []string{spare}, state.NextKeyDigests, "the recovery commits to the key of the holder")
+	assert.Equal(t, []string{fresh}, state.NextKeyDigests,
+		"S26: the recovery commits to a key the holder generated for it, not to one a copy of the secret has")
 	assert.Contains(t, out.String(), platform.LogFile)
 
 	cases := map[string]struct {
@@ -354,6 +375,10 @@ func TestRecover(t *testing.T) {
 			mutate:  withIdentity(hash, "", inception),
 			wantErr: "has not published a key",
 		},
+		"the key is not replaced": {
+			mutate:  withIdentity(hash, spare, inception),
+			wantErr: "did not publish a new successor key",
+		},
 	}
 	for title, cas := range cases {
 		t.Run(title, func(t *testing.T) {
@@ -361,10 +386,82 @@ func TestRecover(t *testing.T) {
 			platform := newPlatform(t)
 			current := newWorkspace(t, newExport(t, "provider", "widgets", cas.mutate))
 			holderOpts, _ := newHolderOptions("widgets", workspaces{"": current})
-			opts := &SealOptions{HolderOptions: holderOpts, PlatformOptions: platform}
+			opts := &SealOptions{HolderOptions: holderOpts, PlatformOptions: platform, KeyTimeout: time.Second}
 			require.ErrorContains(t, opts.Recover(t.Context()), cas.wantErr)
 			assert.Zero(t, platform.platform(t).Sequence, "nothing is sealed")
 			assert.Empty(t, getExport(t, current, "widgets").Spec.Identity.Recovery)
+		})
+	}
+}
+
+// A3 through the CLI: an object that joins an identity and stores no log of it is
+// recovered to with the log of another object, and gets the chain with the recovery.
+func TestRecover_logFromAnotherObject(t *testing.T) {
+	t.Parallel()
+
+	gone, restored, fresh := exportReference("provider", "widgets"), exportReference("member", "widgets"), exportReference("new", "widgets")
+	inception, hash := newInception(t, gone, restored)
+	tampered := inception
+	tampered.Signature = bytes.Repeat([]byte{1}, ed25519.SignatureSize)
+	_, otherHash := newInception(t, restored)
+
+	cases := map[string]struct {
+		source  *unstructured.Unstructured
+		wantErr string
+	}{
+		"the log of another object": {
+			source: newExport(t, "member", "widgets", withIdentity(hash, "", inception)),
+		},
+		"no such object": {
+			wantErr: "not found",
+		},
+		"an object of another identity": {
+			source:  newExport(t, "member", "widgets", withIdentity(otherHash, "", inception)),
+			wantErr: "has identity",
+		},
+		"a log that does not verify": {
+			source:  newExport(t, "member", "widgets", withIdentity(hash, "", tampered)),
+			wantErr: "does not verify",
+		},
+	}
+
+	for title, cas := range cases {
+		t.Run(title, func(t *testing.T) {
+			t.Parallel()
+
+			platform := newPlatform(t)
+			spare, next := newKeyDigest(t), newKeyDigest(t)
+			current := newWorkspace(t, newExport(t, "new", "widgets", func(export *apisv1alpha2.APIExport) {
+				export.Spec.Identity.Hash = hash
+				// A holder that is no member publishes a key and nothing else.
+				export.Status.Identity = &identityv1alpha1.HolderStatus{SuccessorKeyDigest: spare}
+				// The controller of the holder answers the request for a new key at once.
+				export.Annotations[identityv1alpha1.ReplaceSuccessorKeyAnnotation] = spare
+			}))
+			source := newWorkspace(t)
+			if cas.source != nil {
+				source = newWorkspace(t, cas.source)
+			}
+			holderOpts, _ := newHolderOptions("widgets", workspaces{"": current, "root:member": source})
+			opts := &SealOptions{HolderOptions: holderOpts, PlatformOptions: platform, KeyTimeout: time.Minute, LogWorkspace: "root:member"}
+			go publishKey(t, current, "widgets", spare, next)
+
+			err := opts.Recover(t.Context())
+			export := getExport(t, current, "widgets")
+			if cas.wantErr != "" {
+				require.ErrorContains(t, err, cas.wantErr)
+				assert.Empty(t, export.Spec.Identity.Recovery)
+				assert.Zero(t, platform.platform(t).Sequence, "nothing is sealed")
+				return
+			}
+			require.NoError(t, err)
+
+			intake := identity.EventsFromAPI(export.Spec.Identity.Recovery)
+			require.Len(t, intake, 2, "the chain comes with the recovery event")
+			state, err := identity.Verify(hash, identity.Log{Events: intake}, platform.platform(t))
+			require.NoError(t, err)
+			assert.Equal(t, []identity.HolderReference{fresh}, state.Members, "the object the log came from is no member any more")
+			assert.Equal(t, []string{next}, state.NextKeyDigests)
 		})
 	}
 }

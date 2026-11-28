@@ -27,6 +27,13 @@ const (
 	// value names the last event, so one request rotates once.
 	RotateAnnotation = "identity.kcp.io/rotate"
 
+	// ReplaceSuccessorKeyAnnotation requests a new successor key of a holder. Its
+	// value is status.identity.successorKeyDigest, the digest of the key to discard:
+	// the holder replaces the key while the value names it, so one request replaces
+	// once. It is for a secret that leaked: a recovery that commits to a key the
+	// thief has a copy of gives the identity back to the thief.
+	ReplaceSuccessorKeyAnnotation = "identity.kcp.io/replace-successor-key"
+
 	// HandoverFinalizer keeps a holder that handed its authority over
 	// until its successor has stored the handover event.
 	HandoverFinalizer = "identity.kcp.io/handover"

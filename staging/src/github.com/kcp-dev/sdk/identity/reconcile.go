@@ -373,6 +373,15 @@ func (run *pass) retireKeys(ctx context.Context) error {
 // ensureSpare keeps one key in the secret that no event committed to: the key
 // a handover, a recovery or the next rotation of the holder commits to.
 func (run *pass) ensureSpare(ctx context.Context) error {
+	if discarded := run.discardedSpare(); discarded != "" {
+		// Dropped and generated in one update of the secret: the status
+		// never names a key the secret does not have.
+		DropKeys(run.secret, []string{discarded})
+		if _, err := AddKey(run.secret, run.opts.Random); err != nil {
+			return err
+		}
+		return run.updateSecret(ctx)
+	}
 	if _, found := run.keys.Spare(run.log); found {
 		return nil
 	}
@@ -406,6 +415,20 @@ func (run *pass) updateSecret(ctx context.Context) error {
 	}
 	run.keys = keys
 	return nil
+}
+
+// discardedSpare returns the digest of the published spare key the owner asks to
+// replace, empty without such a request. A key an event committed to is no spare
+// any more and is never discarded: only an event passes it over.
+func (run *pass) discardedSpare() string {
+	published := run.publishedSpare()
+	if published == "" || committedBy(run.log.Events)[published] {
+		return ""
+	}
+	if run.holder.Meta().GetAnnotations()[identityv1alpha1.ReplaceSuccessorKeyAnnotation] != published {
+		return ""
+	}
+	return published
 }
 
 // publishedSpare returns the spare key digest the status of the holder has.

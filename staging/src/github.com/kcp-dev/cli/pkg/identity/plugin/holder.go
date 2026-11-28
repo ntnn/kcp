@@ -221,17 +221,27 @@ func (o *HolderOptions) getHolder(ctx context.Context, workspace logicalcluster.
 
 // patchIdentitySpec merges fields into spec.identity of the holder in the current workspace.
 func (o *HolderOptions) patchIdentitySpec(ctx context.Context, target *holder, fields map[string]any) error {
+	return o.patch(ctx, target, map[string]any{"spec": map[string]any{"identity": fields}})
+}
+
+// annotate sets an annotation of the holder in the current workspace.
+func (o *HolderOptions) annotate(ctx context.Context, target *holder, annotation, value string) error {
+	return o.patch(ctx, target, map[string]any{"metadata": map[string]any{"annotations": map[string]any{annotation: value}}})
+}
+
+// patch merges fields into the holder in the current workspace.
+func (o *HolderOptions) patch(ctx context.Context, target *holder, fields map[string]any) error {
 	client, err := o.clientFor(logicalcluster.Path{})
 	if err != nil {
 		return err
 	}
-	patch, err := json.Marshal(map[string]any{"spec": map[string]any{"identity": fields}})
+	patch, err := json.Marshal(fields)
 	if err != nil {
 		return err
 	}
 	_, err = client.Resource(target.resource).Patch(ctx, target.object.GetName(), types.MergePatchType, patch, metav1.PatchOptions{})
 	if err != nil {
-		return fmt.Errorf("updating spec.identity of %s %q: %w", target.resource.Resource, target.object.GetName(), err)
+		return fmt.Errorf("updating %s %q: %w", target.resource.Resource, target.object.GetName(), err)
 	}
 	return nil
 }

@@ -117,6 +117,7 @@ func TestAnnotationReservation(t *testing.T) {
 		// User-facing feature keys, set with end-user credentials
 		{key: "experimental.quota.kcp.io/cluster-scoped", reservation: unreserved},
 		{key: identityv1alpha1.RotateAnnotation, reservation: unreserved},
+		{key: identityv1alpha1.ReplaceSuccessorKeyAnnotation, reservation: unreserved},
 		{key: tenancyv1alpha1.ExperimentalDefaultAPIBindingLifecycleAnnotationKey, reservation: unreserved},
 		{key: tenancyv1alpha1.ExperimentalWorkspaceMountAnnotationKey, reservation: unreserved},
 		{key: apisv1alpha1.AnnotationAPIExportExtraKeyPrefix + "my-key", reservation: unreserved},

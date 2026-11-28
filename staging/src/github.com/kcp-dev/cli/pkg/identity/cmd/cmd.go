@@ -44,6 +44,9 @@ var identityExample = `
 # Instance admin: give the authority over a forked or locked identity to an APIExport.
 %[1]s identity recover cert-manager --platform-log-file=platform-log.json --platform-key-file=platform.key
 
+# Instance admin: the same for an APIExport that never was a member, with the log another object stores.
+%[1]s identity recover cert-manager --log-workspace=root:org:other --platform-log-file=platform-log.json --platform-key-file=platform.key
+
 # Instance admin: tie the hash of a legacy identity to its log.
 %[1]s identity certify cert-manager --platform-log-file=platform-log.json --platform-key-file=platform.key
 `
@@ -120,7 +123,7 @@ func New(streams genericclioptions.IOStreams) *cobra.Command {
 			return recoverOpts.Recover(cmd.Context())
 		},
 	}
-	recoverOpts.BindFlags(recoverCmd)
+	recoverOpts.BindRecoverFlags(recoverCmd)
 	identityCmd.AddCommand(recoverCmd)
 
 	certifyOpts := plugin.NewSealOptions(streams)
