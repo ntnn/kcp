@@ -96,6 +96,17 @@ func perShardFlag(arg string) (int, string, bool) {
 	return index, "--" + match[2], true
 }
 
+// featureGateFlags returns the --feature-gates flags among flags.
+func featureGateFlags(flags []string) []string {
+	var gates []string
+	for _, flag := range flags {
+		if strings.HasPrefix(flag, "--feature-gates=") {
+			gates = append(gates, flag)
+		}
+	}
+	return gates
+}
+
 func start(proxyFlags, shardFlags []string, perShardFlags map[int][]string, logDirPath, workDirPath string, numberOfShards int, quiet bool, cacheSyntheticDelay time.Duration, cacheServerConfigPath, externalEtcdServers string) error {
 	// We use a shutdown context to know that it's time to gather metrics, before stopping the shards, proxy, etc.
 	shutdownCtx, shutdownCancel := context.WithCancel(genericapiserver.SetupSignalContext())
@@ -308,7 +319,7 @@ func start(proxyFlags, shardFlags []string, perShardFlags map[int][]string, logD
 		vwPort = "7444"
 
 		for i := range numberOfShards {
-			vw, err := newVirtualWorkspace(ctx, i, servingCA, hostIP.String(), logDirPath, workDirPath, clientCA, cacheServerConfigPath)
+			vw, err := newVirtualWorkspace(ctx, i, servingCA, hostIP.String(), logDirPath, workDirPath, clientCA, cacheServerConfigPath, featureGateFlags(append(slices.Clone(shardFlags), perShardFlags[i]...)))
 			if err != nil {
 				return err
 			}

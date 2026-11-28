@@ -40,6 +40,7 @@ import (
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	"github.com/kcp-dev/sdk/apis/core"
 	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
+	tenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
 	kcpclientset "github.com/kcp-dev/sdk/client/clientset/versioned/cluster"
@@ -68,7 +69,9 @@ const (
 
 // clients are the clients of one server, all as kcp-admin through the front proxy.
 type clients struct {
-	server   kcptestingserver.RunningServer
+	server kcptestingserver.RunningServer
+	// cfg is what the clients authenticate with.
+	cfg      *rest.Config
 	kcp      kcpclientset.ClusterInterface
 	kube     kcpkubernetesclientset.ClusterInterface
 	dynamic  kcpdynamic.ClusterInterface
@@ -95,6 +98,7 @@ func newClientsFor(t *testing.T, server kcptestingserver.RunningServer, cfg *res
 
 	return clients{
 		server:   server,
+		cfg:      cfg,
 		kcp:      kcpClient,
 		kube:     kubeClient,
 		dynamic:  dynamicClient,
@@ -153,6 +157,59 @@ func (c clients) newWorkspace(t *testing.T, options ...kcptesting.UnprivilegedWo
 	orgPath, _ := kcptesting.NewWorkspaceFixture(t, c.server, core.RootCluster.Path(), kcptesting.WithType(core.RootCluster.Path(), "organization"))
 	path, _ := kcptesting.NewWorkspaceFixture(t, c.server, orgPath, options...)
 	return path
+}
+
+// newWorkspaceOn creates a workspace below a new organization and returns the workspace too,
+// which names the shard it lives on.
+func (c clients) newWorkspaceOn(t *testing.T, options ...kcptesting.UnprivilegedWorkspaceOption) (logicalcluster.Path, *tenancyv1alpha1.Workspace) {
+	t.Helper()
+	orgPath, _ := kcptesting.NewWorkspaceFixture(t, c.server, core.RootCluster.Path(), kcptesting.WithType(core.RootCluster.Path(), "organization"))
+	return kcptesting.NewWorkspaceFixture(t, c.server, orgPath, options...)
+}
+
+// virtualWorkspace returns the wildwest client of the virtual workspace of the APIExport
+// name in the provider workspace, on the shard the consumer workspace lives on.
+// The URL is built from the shard, not read from an APIExportEndpointSlice: the tests
+// also ask a virtual workspace that must not be served.
+func (c clients) virtualWorkspace(t *testing.T, provider logicalcluster.Path, name string, consumer *tenancyv1alpha1.Workspace) wildwestclientset.ClusterInterface {
+	t.Helper()
+	shard := kcptesting.WorkspaceShardOrDie(t, c.cfg, consumer)
+	require.NotEmpty(t, shard.Spec.VirtualWorkspaceURL)
+
+	vwCfg := rest.CopyConfig(c.cfg)
+	vwCfg.Host = shard.Spec.VirtualWorkspaceURL + "/services/apiexport/" + c.clusterName(t, provider) + "/" + name
+	client, err := wildwestclientset.NewForConfig(vwCfg)
+	require.NoError(t, err)
+	return client
+}
+
+// cowboysThrough lists the cowboys of all consumers through a virtual workspace.
+func cowboysThrough(t *testing.T, virtualWorkspace wildwestclientset.ClusterInterface) ([]string, error) {
+	t.Helper()
+	list, err := virtualWorkspace.WildwestV1alpha1().Cowboys().List(t.Context(), metav1.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(list.Items))
+	for _, cowboy := range list.Items {
+		names = append(names, cowboy.Name)
+	}
+	return names, nil
+}
+
+// binding returns the APIBinding named name in the consumer workspace once check accepts it.
+func (c clients) binding(t *testing.T, consumer logicalcluster.Path, name string, check func(*apisv1alpha2.APIBinding) (bool, string)) *apisv1alpha2.APIBinding {
+	t.Helper()
+	var found *apisv1alpha2.APIBinding
+	kcptestinghelpers.Eventually(t, func() (bool, string) {
+		binding, err := c.kcp.Cluster(consumer).ApisV1alpha2().APIBindings().Get(t.Context(), name, metav1.GetOptions{})
+		if err != nil {
+			return false, err.Error()
+		}
+		found = binding
+		return check(binding)
+	}, wait.ForeverTestTimeout, pollInterval)
+	return found
 }
 
 // clusterName returns the name of the logical cluster behind a workspace path.

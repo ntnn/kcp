@@ -33,6 +33,7 @@ import (
 	frameworkvwoptions "github.com/kcp-dev/virtual-workspace-framework/pkg/options"
 
 	cacheoptions "github.com/kcp-dev/kcp/pkg/cache/client/options"
+	kcpfeatures "github.com/kcp-dev/kcp/pkg/features"
 	corevwoptions "github.com/kcp-dev/kcp/pkg/virtual/options"
 
 	_ "github.com/kcp-dev/kcp/pkg/logging/json/register"
@@ -97,6 +98,12 @@ func (o *Options) AddFlags(flags *pflag.FlagSet) {
 	o.Audit.AddFlags(flags)
 	logsapiv1.AddFlags(o.Logs, flags)
 	o.CoreVirtualWorkspaces.AddFlags(flags)
+
+	// The virtual workspaces take the same gates as the shard they serve. A gate that
+	// is on for the shard and off here has the virtual workspaces skip what it guards.
+	flags.Var(kcpfeatures.NewFlagValue(), "feature-gates", ""+
+		"A set of key=value pairs that describe feature gates for alpha/experimental features. "+
+		"Options are:\n"+strings.Join(kcpfeatures.KnownFeatures(), "\n")) // hide kube-only gates
 
 	flags.String("shard-external-url", "", "DEPRECATED: URL used by outside clients to talk to the kcp shard this virtual workspace is related to")
 	flags.MarkHidden("shard-external-url") //nolint:errcheck

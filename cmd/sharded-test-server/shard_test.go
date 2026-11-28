@@ -120,3 +120,15 @@ func TestPerShardFlag(t *testing.T) {
 		}
 	}
 }
+
+func TestFeatureGateFlags(t *testing.T) {
+	t.Parallel()
+	flags := []string{"--run-virtual-workspaces=false", "--feature-gates=A=true", "--v=2", "--feature-gates=A=false"}
+	got := featureGateFlags(flags)
+	if len(got) != 2 || got[0] != "--feature-gates=A=true" || got[1] != "--feature-gates=A=false" {
+		t.Fatalf("unexpected feature gate flags %v", got)
+	}
+	if got := featureGateFlags(nil); got != nil {
+		t.Fatalf("unexpected feature gate flags %v", got)
+	}
+}
