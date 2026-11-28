@@ -34,6 +34,7 @@ import (
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	"github.com/kcp-dev/sdk/apis/core"
 	corev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	tenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 
 	"github.com/kcp-dev/kcp/pkg/authorization"
@@ -119,6 +120,8 @@ func TestAnnotationReservation(t *testing.T) {
 		{key: tenancyv1alpha1.ExperimentalWorkspaceMountAnnotationKey, reservation: unreserved},
 		{key: apisv1alpha1.AnnotationAPIExportExtraKeyPrefix + "my-key", reservation: unreserved},
 		{key: apisv1alpha2.APIExportEndpointSliceSkipAnnotation, reservation: unreserved},
+		{key: identityv1alpha1.NewMasterKeyAnnotation, reservation: unreserved},
+		{key: "identity.kcp.io/some-future-annotation", reservation: systemReserved},
 
 		// v1alpha1<->v1alpha2 conversion round-trip annotation examples
 		{key: apisv1alpha2.ResourceSchemasAnnotation, reservation: unreserved},
@@ -130,6 +133,8 @@ func TestAnnotationReservation(t *testing.T) {
 		{key: apisv1alpha2.StatusAppliedClaimsAnnotation, reservation: unreserved},
 		{key: apisv1alpha2.StatusPermissionClaimsV1Alpha1Annotation, reservation: unreserved},
 		{key: apisv1alpha2.StatusAppliedClaimsV1Alpha1Annotation, reservation: unreserved},
+		{key: apisv1alpha2.IdentityAnnotation, reservation: unreserved},
+		{key: apisv1alpha2.StatusIdentityAnnotation, reservation: unreserved},
 
 		// api-syncagent keys, set by the agent or by users of synced objects
 		{key: "syncagent.kcp.io/agent-name", reservation: unreserved},
