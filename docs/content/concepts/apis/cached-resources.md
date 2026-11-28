@@ -113,6 +113,10 @@ spec:
   ...
 ```
 
+With the `KeyEventIdentities` feature gate a ClusterCachedResource identity has a key event log, exactly like an
+APIExport identity: see [Key event identities](./identities.md). A ClusterCachedResource that is no member of the
+identity it names replicates nothing and gets no endpoints from a ClusterCachedResourceEndpointSlice.
+
 ### Selectors
 
 ClusterCachedResource spec has an optional [`labelSelector`](https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/#label-selectors) field which can be used to shape the set of objects it picks up.

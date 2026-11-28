@@ -189,6 +189,12 @@ When the owner's `APIExport` is deleted, the oldest holder becomes the owner. An
 has no entry; the next `APIExport` whose secret carries the original `key` brings it back.
 `status.identityHash` is immutable once set.
 
+#### Rotating, sharing by name, moving and recovering an identity
+
+With the `KeyEventIdentities` feature gate the hash of an identity stays fixed while the keys behind it change: keys
+rotate, members are named and removed instead of sharing a secret, the authority moves to another workspace, and the
+instance admin recovers an identity whose keys are lost or stolen. See [Key event identities](./identities.md).
+
 ### Permission Claims
 
 When a consumer creates an `APIBinding` that binds to an `APIExport`, the API provider who owns the `APIExport`
