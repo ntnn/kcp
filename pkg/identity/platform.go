@@ -1,0 +1,121 @@
+/*
+Copyright 2026 The kcp Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package identity
+
+import (
+	"fmt"
+)
+
+// Platform is the verified platform log: the seals that authorise
+// recovery events and certify legacy identities.
+// The zero value is a platform without a log, it seals nothing.
+type Platform struct {
+	// Hash is the digest of the inception event of the platform log.
+	Hash string
+	// Sequence is the position of the last event before a fork.
+	Sequence int64
+	// Head is the digest of the last event before a fork.
+	Head string
+	// Forked tells that competing events follow Head.
+	// Nothing sealed at or after a fork is applied.
+	Forked bool
+
+	// seals counts the applied seals. The position of a seal
+	// is its index in the order of the log plus one.
+	seals int64
+	// recoveries maps a recovery seal to the position of its last occurrence.
+	recoveries map[Seal]int64
+	// certified maps a legacy hash to the inception events certified for it.
+	certified map[string][]certification
+}
+
+// certification is a certification seal and its position in the platform log.
+type certification struct {
+	digest string
+	seal   int64
+}
+
+// VerifyPlatform checks the platform log and returns its seals.
+func VerifyPlatform(log Log) (Platform, error) {
+	chain, fork, err := verifyChain(log, platformLimits, func(node) (int64, error) {
+		return 0, fmt.Errorf("%w: the platform log has no recovery events", ErrInvalidEvent)
+	})
+	if err != nil {
+		return Platform{}, fmt.Errorf("verifying platform log: %w", err)
+	}
+	if len(chain) == 0 {
+		return Platform{}, fmt.Errorf("verifying platform log: %w: the inception event is forked", ErrBadFork)
+	}
+
+	head := chain[len(chain)-1]
+	platform := Platform{
+		Hash:     chain[0].digest,
+		Sequence: head.header.sequence,
+		Head:     head.digest,
+		Forked:   len(fork) > 0,
+	}
+	for _, link := range chain {
+		for _, seal := range link.header.seals {
+			platform.apply(seal)
+		}
+	}
+	return platform, nil
+}
+
+// apply records seal at the next position.
+func (platform *Platform) apply(seal Seal) {
+	platform.seals++
+	if platform.recoveries == nil {
+		platform.recoveries = map[Seal]int64{}
+		platform.certified = map[string][]certification{}
+	}
+
+	if seal.Type == SealRecovery {
+		platform.recoveries[seal] = platform.seals
+		return
+	}
+
+	certified := platform.certified[seal.IdentityHash]
+	for index := range certified {
+		if certified[index].digest == seal.Digest {
+			certified[index].seal = platform.seals
+			return
+		}
+	}
+	platform.certified[seal.IdentityHash] = append(certified, certification{
+		digest: seal.Digest,
+		seal:   platform.seals,
+	})
+}
+
+// recovery returns the position of the seal of a recovery event.
+// Of several seals of one event the last counts.
+func (platform Platform) recovery(hash string, sequence int64, digest string) (int64, bool) {
+	position, sealed := platform.recoveries[Seal{
+		Type:         SealRecovery,
+		IdentityHash: hash,
+		Sequence:     sequence,
+		Digest:       digest,
+	}]
+	return position, sealed
+}
+
+// certifications returns one entry per inception event certified for hash,
+// each with the position of its last seal.
+func (platform Platform) certifications(hash string) []certification {
+	return platform.certified[hash]
+}
