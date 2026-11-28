@@ -29,7 +29,7 @@ import (
 
 // fixture holds the keys and locations the verification tests share.
 type fixture struct {
-	t *testing.T
+	t testing.TB
 
 	// hash is a native identity anchored in keys[0].
 	hash string
@@ -46,11 +46,11 @@ type fixture struct {
 	intruder             HolderReference
 }
 
-func newFixture(t *testing.T) fixture {
-	t.Helper()
+func newFixture(tb testing.TB) fixture {
+	tb.Helper()
 
 	fix := fixture{
-		t:          t,
+		t:          tb,
 		legacyHash: "0000000000000000000000000000000000000000000000000000000000000000",
 		owner:      testHolder("cluster-a", "export"),
 		second:     testHolder("cluster-b", "export"),
@@ -58,12 +58,12 @@ func newFixture(t *testing.T) fixture {
 		intruder:   testHolder("cluster-x", "export"),
 	}
 	for seed := byte(1); seed <= 5; seed++ {
-		_, key := testKey(t, seed)
+		_, key := testKey(tb, seed)
 		fix.keys = append(fix.keys, key)
 	}
-	_, fix.attacker = testKey(t, 9)
-	_, fix.platform = testKey(t, 20)
-	_, fix.retired = testKey(t, 21)
+	_, fix.attacker = testKey(tb, 9)
+	_, fix.platform = testKey(tb, 20)
+	_, fix.retired = testKey(tb, 21)
 	fix.hash = NativeHash(PublicKey(fix.keys[0]))
 	return fix
 }

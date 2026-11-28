@@ -26,12 +26,12 @@ import (
 )
 
 // testKey returns a fixed key pair per seed byte, so golden values stay stable.
-func testKey(t *testing.T, seed byte) (ed25519.PublicKey, ed25519.PrivateKey) {
-	t.Helper()
+func testKey(tb testing.TB, seed byte) (ed25519.PublicKey, ed25519.PrivateKey) {
+	tb.Helper()
 
 	private := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{seed}, ed25519.SeedSize))
 	public, ok := private.Public().(ed25519.PublicKey)
-	require.True(t, ok, "an ed25519 private key has an ed25519 public key")
+	require.True(tb, ok, "an ed25519 private key has an ed25519 public key")
 	return public, private
 }
 

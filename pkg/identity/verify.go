@@ -425,19 +425,18 @@ func poolCertifications(identityHash string, records []Record, platformKeys []ed
 // Of two valid candidates with one digest the lower by compare is kept,
 // so the result does not depend on the order of the input.
 func pool[T any](candidates []T, valid func(T) bool, digestOf func(T) (string, error), compare func(a, b T) int) []T {
-	byDigest := map[string]T{}
+	// Every holder of an identity stores the same statements:
+	// grouping before verifying keeps the signature checks at one per statement.
+	byDigest := map[string][]T{}
 	for _, candidate := range candidates {
-		if !valid(candidate) {
-			continue
-		}
 		digest, err := digestOf(candidate)
 		if err != nil {
 			continue
 		}
-		if kept, found := byDigest[digest]; found && compare(kept, candidate) <= 0 {
+		if slices.ContainsFunc(byDigest[digest], func(seen T) bool { return compare(seen, candidate) == 0 }) {
 			continue
 		}
-		byDigest[digest] = candidate
+		byDigest[digest] = append(byDigest[digest], candidate)
 	}
 
 	digests := make([]string, 0, len(byDigest))
@@ -448,7 +447,13 @@ func pool[T any](candidates []T, valid func(T) bool, digestOf func(T) (string, e
 
 	pooled := make([]T, 0, len(digests))
 	for _, digest := range digests {
-		pooled = append(pooled, byDigest[digest])
+		slices.SortFunc(byDigest[digest], compare)
+		for _, candidate := range byDigest[digest] {
+			if valid(candidate) {
+				pooled = append(pooled, candidate)
+				break
+			}
+		}
 	}
 	return pooled
 }
