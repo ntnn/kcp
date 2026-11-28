@@ -306,6 +306,18 @@ func newPlatformLog(t *testing.T) *platformLog {
 	}
 }
 
+// signedInception returns an inception event with the body, signed by a new key
+// the body is made to name.
+func signedInception(t *testing.T, body identity.Inception) identity.Event {
+	t.Helper()
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	body.PublicKey = public
+	event, err := identity.Sign(identity.Event{Inception: &body}, private)
+	require.NoError(t, err)
+	return event
+}
+
 // event returns the next event of the platform log with the seals, signed by the next
 // platform key, and the key that follows. It does not add the event: two calls give
 // two events at one position, which is what a stolen platform key does.
