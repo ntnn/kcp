@@ -113,6 +113,11 @@ spec:
   ...
 ```
 
+With the `IdentityStatements` feature gate the identity of a ClusterCachedResource is signed like the one of an
+APIExport: a master key signs which ClusterCachedResources may serve it, and a ClusterCachedResource that may not
+stops replicating and what it replicated is removed from the cache server. A ClusterCachedResourceEndpointSlice
+records the identity it accepted and serves no other. See [Signed API identities](./signed-identities.md).
+
 ### Selectors
 
 ClusterCachedResource spec has an optional [`labelSelector`](https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/#label-selectors) field which can be used to shape the set of objects it picks up.

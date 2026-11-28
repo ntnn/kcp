@@ -189,6 +189,17 @@ When the owner's `APIExport` is deleted, the oldest holder becomes the owner. An
 has no entry; the next `APIExport` whose secret carries the original `key` brings it back.
 `status.identityHash` is immutable once set.
 
+#### Signed identities
+
+!!! warning
+    This feature is of alpha-version quality. To use it, enable the `IdentityStatements` feature gate.
+
+Sharing an identity by copying its secret has no way back: a copy cannot be revoked and the secret cannot change.
+With the `IdentityStatements` feature gate the identity hash stays fixed while a master key behind it is replaced,
+the master key signs which `APIExports` may serve the identity, and an `APIExport` is revoked by a newer signed
+statement. A second `APIExport` joins an identity with `spec.identity.hash` instead of a copy of the secret, and
+serves only once the owner names it. See [Signed API identities](./signed-identities.md).
+
 ### Permission Claims
 
 When a consumer creates an `APIBinding` that binds to an `APIExport`, the API provider who owns the `APIExport`

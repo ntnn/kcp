@@ -40,6 +40,9 @@ How admission webhooks and validating admission policies work across workspaces 
 
 ### [Exporting and Binding APIs](exporting-apis.md)
 
+### [Signed API identities](signed-identities.md)
+How kcp proves who may serve an API identity, how a holder is revoked and how the key behind an identity is replaced.
+
 ### [REST Access Patterns](rest-access-patterns.md)
 Information on the different types of URLs that kcp serves.
 
