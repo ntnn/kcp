@@ -35,9 +35,9 @@ import (
 	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	tenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
+	"github.com/kcp-dev/sdk/identity"
 	kcptesting "github.com/kcp-dev/sdk/testing"
 
-	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/test/e2e/framework"
 )
 

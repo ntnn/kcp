@@ -24,8 +24,7 @@ import (
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
-
-	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/sdk/identity"
 )
 
 // reconcileIdentity assigns the export's identity: the hash of the secret's

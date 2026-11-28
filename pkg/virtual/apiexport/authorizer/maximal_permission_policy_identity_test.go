@@ -34,9 +34,9 @@ import (
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
+	"github.com/kcp-dev/sdk/identity"
 	dynamiccontext "github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/context"
 
-	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/pkg/identity/holder"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 )

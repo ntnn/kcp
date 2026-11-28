@@ -23,4 +23,11 @@ limitations under the License.
 //
 // Every claim about an identity is checked by signature or digest.
 // Nothing is accepted because a status field or a condition says so.
+//
+// The package is part of the sdk so that everything that reads an identity
+// can verify it: the kcp server, its virtual workspaces, the kubectl plugins
+// and the controllers of API providers. Besides the log itself it holds the
+// machinery every kind of holder shares: the Resolver, which tells the
+// verified state of an identity and its members from the holders that claim
+// it, and the Reconciler, which keeps the log of one holder.
 package identity

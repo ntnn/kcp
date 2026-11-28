@@ -28,8 +28,7 @@ import (
 	cachev1alpha1 "github.com/kcp-dev/sdk/apis/cache/v1alpha1"
 	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
-
-	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/sdk/identity"
 )
 
 func TestClusterCachedResource(t *testing.T) {
