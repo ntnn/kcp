@@ -23,6 +23,7 @@ import (
 	kubeconversion "k8s.io/apimachinery/pkg/conversion"
 
 	apisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 )
 
 const (
@@ -35,7 +36,18 @@ const (
 	// DeletionPolicyAnnotation retains a non-default spec.deletionPolicy across
 	// conversion to v1alpha1, which has no such field.
 	DeletionPolicyAnnotation = "apis.v1alpha2.kcp.io/deletion-policy"
+
+	// StatusIdentityPinsAnnotation retains status.boundResources[].identityPin across
+	// conversion to v1alpha1, which has no such field.
+	StatusIdentityPinsAnnotation = "apis.v1alpha2.kcp.io/status-identity-pins"
 )
+
+// boundIdentityPin is the identity pin of one bound resource, as kept in StatusIdentityPinsAnnotation.
+type boundIdentityPin struct {
+	Group    string               `json:"group"`
+	Resource string               `json:"resource"`
+	Pin      identityv1alpha1.Pin `json:"pin"`
+}
 
 // v1alpha2 -> v1alpha1 conversions.
 
@@ -124,6 +136,29 @@ func Convert_v1alpha2_APIBinding_To_v1alpha1_APIBinding(in *APIBinding, out *api
 			out.Annotations = map[string]string{}
 		}
 		out.Annotations[StatusAppliedClaimsAnnotation] = string(encoded)
+	}
+
+	// identityPin does not exist in v1alpha1; retain the pins via annotation.
+	var pins []boundIdentityPin
+	for _, bound := range in.Status.BoundResources {
+		if bound.IdentityPin != nil {
+			pins = append(pins, boundIdentityPin{
+				Group:    bound.Group,
+				Resource: bound.Resource,
+				Pin:      *bound.IdentityPin,
+			})
+		}
+	}
+	if len(pins) > 0 {
+		encoded, err := json.Marshal(pins)
+		if err != nil {
+			return fmt.Errorf("failed to encode identity pins as JSON: %w", err)
+		}
+
+		if out.Annotations == nil {
+			out.Annotations = map[string]string{}
+		}
+		out.Annotations[StatusIdentityPinsAnnotation] = string(encoded)
 	}
 
 	if err := Convert_v1alpha2_APIBindingStatus_To_v1alpha1_APIBindingStatus(&in.Status, &out.Status, s); err != nil {
@@ -320,6 +355,27 @@ func Convert_v1alpha1_APIBinding_To_v1alpha2_APIBinding(in *apisv1alpha1.APIBind
 		return err
 	}
 
+	// Restore the identity pins retained via annotation; v1alpha1 has no such field.
+	// Anyone who may write the object may write this annotation. It becomes status only,
+	// and status is taken from the stored object on every write that does not go through the status subresource.
+	if encoded, ok := in.Annotations[StatusIdentityPinsAnnotation]; ok {
+		var pins []boundIdentityPin
+		if err := json.Unmarshal([]byte(encoded), &pins); err != nil {
+			return fmt.Errorf("failed to decode identity pins from JSON: %w", err)
+		}
+		for _, pin := range pins {
+			for i, bound := range out.Status.BoundResources {
+				if bound.Group == pin.Group && bound.Resource == pin.Resource {
+					out.Status.BoundResources[i].IdentityPin = &pin.Pin
+				}
+			}
+		}
+		delete(out.Annotations, StatusIdentityPinsAnnotation)
+		if len(out.Annotations) == 0 {
+			out.Annotations = nil
+		}
+	}
+
 	// Store permission claims in annotation. This is necessary for a clean conversion of
 	// fields All and FieldSelector, which went away in v1alpha2.
 	if len(in.Status.ExportPermissionClaims) > 0 {
@@ -488,4 +544,10 @@ func Convert_v1alpha1_PermissionClaim_To_v1alpha2_ScopedPermissionClaim(in *apis
 // retains the policy via an annotation.
 func Convert_v1alpha2_APIBindingSpec_To_v1alpha1_APIBindingSpec(in *APIBindingSpec, out *apisv1alpha1.APIBindingSpec, s kubeconversion.Scope) error {
 	return autoConvert_v1alpha2_APIBindingSpec_To_v1alpha1_APIBindingSpec(in, out, s)
+}
+
+// Convert_v1alpha2_BoundAPIResource_To_v1alpha1_BoundAPIResource drops the identity pin.
+// To have a full, lossless conversion, use Convert_v1alpha2_APIBinding_To_v1alpha1_APIBinding instead.
+func Convert_v1alpha2_BoundAPIResource_To_v1alpha1_BoundAPIResource(in *BoundAPIResource, out *apisv1alpha1.BoundAPIResource, s kubeconversion.Scope) error {
+	return autoConvert_v1alpha2_BoundAPIResource_To_v1alpha1_BoundAPIResource(in, out, s)
 }

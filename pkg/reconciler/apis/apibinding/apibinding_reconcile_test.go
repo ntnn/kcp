@@ -98,6 +98,20 @@ func TestReconcileBinding(t *testing.T) {
 					BoundAPIResource,
 			)
 
+		// pinned is a binding that bound widgets of the identity and accepted its state at generation 3.
+		pinned = binding.DeepCopy().
+			WithBoundResources(apisv1alpha2.BoundAPIResource{
+				Group:    "kcp.io",
+				Resource: "widgets",
+				Schema: apisv1alpha2.BoundAPIResourceSchema{
+					Name:         "today.widgets.kcp.io",
+					UID:          "todaywidgetsuid",
+					IdentityHash: "hash1",
+				},
+				StorageVersions: []string{"v0", "v1"},
+				IdentityPin:     &identityv1alpha1.Pin{Generation: 3},
+			})
+
 		invalidSchema = binding.DeepCopy().WithExportReference(logicalcluster.NewPath("org:some-workspace"), "invalid-schema")
 
 		bound = unbound.DeepCopy().
@@ -191,6 +205,7 @@ func TestReconcileBinding(t *testing.T) {
 		notFound          bool
 		internalError     bool
 		identityNotServed bool
+		pinMismatch       bool
 		valid             bool
 	}
 	type wantInitialBindingComplete struct {
@@ -207,6 +222,9 @@ func TestReconcileBinding(t *testing.T) {
 		apiBinding                *apisv1alpha2.APIBinding
 		getAPIExportError         error
 		checkIdentityError        error
+		pinIdentityError          error
+		identityPin               *identityv1alpha1.Pin
+		wantCurrentPin            *identityv1alpha1.Pin
 		getAPIResourceSchemaError error
 		existingAPIBindings       []*apisv1alpha2.APIBinding
 		logicalCluster            *corev1alpha1.LogicalCluster
@@ -573,6 +591,111 @@ func TestReconcileBinding(t *testing.T) {
 				completed: true,
 			},
 		},
+		"a binding pins the identity when it binds": {
+			logicalCluster: withResourceBindings(newLogicalCluster(), ResourceBindingsAnnotation{}),
+			apiBinding:     binding.Build(),
+			crds: map[logicalcluster.Name][]*apiextensionsv1.CustomResourceDefinition{
+				SystemBoundCRDsClusterName: {withEstablished(withStoredVersions(todaywidgetsuid, "v0", "v1"))},
+			},
+			identityPin: &identityv1alpha1.Pin{Generation: 3},
+			wantAPIExportValid: wantAPIExportValid{
+				valid: true,
+			},
+			wantReady: true,
+			wantBoundResources: []apisv1alpha2.BoundAPIResource{
+				{
+					Group:    "kcp.io",
+					Resource: "widgets",
+					Schema: apisv1alpha2.BoundAPIResourceSchema{
+						Name:         "today.widgets.kcp.io",
+						UID:          "todaywidgetsuid",
+						IdentityHash: "hash1",
+					},
+					StorageVersions: []string{"v0", "v1"},
+					IdentityPin:     &identityv1alpha1.Pin{Generation: 3},
+				},
+			},
+			wantPhaseBound: true,
+			wantInitialBindingComplete: wantInitialBindingComplete{
+				completed: true,
+			},
+		},
+		"the pin of a binding moves on with the identity": {
+			logicalCluster: withResourceBindings(newLogicalCluster(), ResourceBindingsAnnotation{}),
+			apiBinding:     pinned.Build(),
+			crds: map[logicalcluster.Name][]*apiextensionsv1.CustomResourceDefinition{
+				SystemBoundCRDsClusterName: {withEstablished(withStoredVersions(todaywidgetsuid, "v0", "v1"))},
+			},
+			identityPin:    &identityv1alpha1.Pin{Generation: 4},
+			wantCurrentPin: &identityv1alpha1.Pin{Generation: 3},
+			wantAPIExportValid: wantAPIExportValid{
+				valid: true,
+			},
+			wantReady: true,
+			wantBoundResources: []apisv1alpha2.BoundAPIResource{
+				{
+					Group:    "kcp.io",
+					Resource: "widgets",
+					Schema: apisv1alpha2.BoundAPIResourceSchema{
+						Name:         "today.widgets.kcp.io",
+						UID:          "todaywidgetsuid",
+						IdentityHash: "hash1",
+					},
+					StorageVersions: []string{"v0", "v1"},
+					IdentityPin:     &identityv1alpha1.Pin{Generation: 4},
+				},
+			},
+			wantPhaseBound: true,
+			wantInitialBindingComplete: wantInitialBindingComplete{
+				completed: true,
+			},
+		},
+		// S10
+		"a state of the identity that does not extend the pin is refused": {
+			logicalCluster:   withResourceBindings(newLogicalCluster(), ResourceBindingsAnnotation{}),
+			apiBinding:       pinned.Build(),
+			pinIdentityError: fmt.Errorf("older: %w", identity.ErrPinned),
+			wantCurrentPin:   &identityv1alpha1.Pin{Generation: 3},
+			wantAPIExportValid: wantAPIExportValid{
+				pinMismatch: true,
+			},
+			wantBoundResources: []apisv1alpha2.BoundAPIResource{
+				{
+					Group:    "kcp.io",
+					Resource: "widgets",
+					Schema: apisv1alpha2.BoundAPIResourceSchema{
+						Name:         "today.widgets.kcp.io",
+						UID:          "todaywidgetsuid",
+						IdentityHash: "hash1",
+					},
+					StorageVersions: []string{"v0", "v1"},
+					IdentityPin:     &identityv1alpha1.Pin{Generation: 3},
+				},
+			},
+		},
+		"a pin that cannot be checked is tried again": {
+			logicalCluster:   withResourceBindings(newLogicalCluster(), ResourceBindingsAnnotation{}),
+			apiBinding:       pinned.Build(),
+			pinIdentityError: identity.ErrNotSynced,
+			wantCurrentPin:   &identityv1alpha1.Pin{Generation: 3},
+			wantAPIExportValid: wantAPIExportValid{
+				pinMismatch: true,
+			},
+			wantError: true,
+			wantBoundResources: []apisv1alpha2.BoundAPIResource{
+				{
+					Group:    "kcp.io",
+					Resource: "widgets",
+					Schema: apisv1alpha2.BoundAPIResourceSchema{
+						Name:         "today.widgets.kcp.io",
+						UID:          "todaywidgetsuid",
+						IdentityHash: "hash1",
+					},
+					StorageVersions: []string{"v0", "v1"},
+					IdentityPin:     &identityv1alpha1.Pin{Generation: 3},
+				},
+			},
+		},
 	}
 
 	for testName, tc := range tests {
@@ -580,6 +703,7 @@ func TestReconcileBinding(t *testing.T) {
 			t.Parallel()
 			createCRDCalled := false
 			updateLogicalClusterCalled := false
+			var pinned []*identityv1alpha1.Pin
 
 			apiExports := map[string]*apisv1alpha2.APIExport{
 				"some-export": {
@@ -715,6 +839,13 @@ func TestReconcileBinding(t *testing.T) {
 				checkIdentity: func(*apisv1alpha2.APIExport) error {
 					return tc.checkIdentityError
 				},
+				pinIdentity: func(_ string, current *identityv1alpha1.Pin) (*identityv1alpha1.Pin, error) {
+					pinned = append(pinned, current)
+					if tc.pinIdentityError != nil {
+						return nil, tc.pinIdentityError
+					}
+					return tc.identityPin, nil
+				},
 				getAPIResourceSchema: func(clusterName logicalcluster.Name, name string) (*apisv1alpha1.APIResourceSchema, error) {
 					if tc.getAPIResourceSchemaError != nil {
 						return nil, tc.getAPIResourceSchemaError
@@ -826,6 +957,18 @@ func TestReconcileBinding(t *testing.T) {
 					Reason:   identityv1alpha1.IdentityNotServedReason,
 				})
 				require.Empty(t, tc.apiBinding.Status.BoundResources, "nothing is bound from an export that may not serve its identity")
+			}
+			if tc.wantAPIExportValid.pinMismatch {
+				requireConditionMatches(t, tc.apiBinding, &conditionsv1alpha1.Condition{
+					Type:     apisv1alpha2.APIExportValid,
+					Status:   corev1.ConditionFalse,
+					Severity: conditionsv1alpha1.ConditionSeverityWarning,
+					Reason:   identityv1alpha1.IdentityPinMismatchReason,
+				})
+			}
+			if tc.wantCurrentPin != nil {
+				require.NotEmpty(t, pinned, "the identity was not checked against the pin of the binding")
+				require.Equal(t, tc.wantCurrentPin, pinned[0], "the pin the binding has must be the one that is checked")
 			}
 			if tc.wantAPIExportValid.valid {
 				requireConditionMatches(t, tc.apiBinding, conditions.TrueCondition(apisv1alpha2.APIExportValid))

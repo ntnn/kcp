@@ -34,6 +34,7 @@ import (
 	"github.com/kcp-dev/logicalcluster/v3"
 	apisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	apisv1alpha2listers "github.com/kcp-dev/sdk/client/listers/apis/v1alpha2"
 
 	"github.com/kcp-dev/kcp/pkg/identity"
@@ -49,6 +50,8 @@ type boundIdentityFixture struct {
 	lister *apiBindingAwareCRDClusterLister
 	// serving says which APIExports may serve the identity, by their reference.
 	serving map[identity.HolderReference]error
+	// ownerPin is the pin the last check of the owner's export was made with.
+	ownerPin *identity.Pin
 }
 
 const (
@@ -106,6 +109,10 @@ func newBoundIdentityFixture(t *testing.T) *boundIdentityFixture {
 						IdentityHash: boundIdentityHash,
 					},
 					StorageVersions: []string{"v1"},
+					IdentityPin: &identityv1alpha1.Pin{
+						Anchor:     []byte("anchor"),
+						Generation: 3,
+					},
 				}},
 			},
 		}
@@ -120,8 +127,11 @@ func newBoundIdentityFixture(t *testing.T) *boundIdentityFixture {
 		crdIndexer:        crdIndexer,
 		apiBindingLister:  apisv1alpha2listers.NewAPIBindingClusterLister(bindingIndexer),
 		apiBindingIndexer: bindingIndexer,
-		checkIdentity: func(identityHash string, reference identity.HolderReference) error {
+		checkIdentity: func(identityHash string, reference identity.HolderReference, pin *identity.Pin) error {
 			require.Equal(t, boundIdentityHash, identityHash)
+			if reference.Cluster == "owner" {
+				fixture.ownerPin = pin
+			}
 			return fixture.serving[reference]
 		},
 	}
@@ -264,6 +274,24 @@ func TestAPIBindingAwareCRDLister_boundIdentity(t *testing.T) {
 		crd, err := fixture.lister.Cluster("*").Get(ctx, boundCRDName)
 		require.NoError(t, err)
 		assert.Equal(t, "schema-of-owner", crd.Name)
+	})
+
+	t.Run("the pin of the bound resource is checked", func(t *testing.T) {
+		t.Parallel()
+
+		fixture := newBoundIdentityFixture(t)
+		fixture.serving[owner] = identity.ErrPinned
+
+		_, err := fixture.lister.Cluster("consumer-b").Get(t.Context(), boundCRDName)
+		require.Error(t, err)
+		assert.True(t, apierrors.IsServiceUnavailable(err), "S10: a state the binding did not accept is not served: %v", err)
+		require.NotNil(t, fixture.ownerPin)
+		assert.Equal(t, identity.Pin{Anchor: []byte("anchor"), Generation: 3}, *fixture.ownerPin)
+
+		ctx := kcpfilters.WithIdentity(t.Context(), boundIdentityHash)
+		crd, err := fixture.lister.Cluster("*").Get(ctx, boundCRDName)
+		require.NoError(t, err)
+		assert.Equal(t, "schema-of-intruder", crd.Name, "the other binding gives the identity its schema")
 	})
 
 	t.Run("every export may serve", func(t *testing.T) {

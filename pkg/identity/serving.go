@@ -28,6 +28,9 @@ var (
 	ErrNotMember = errors.New("holder may not serve the identity")
 	// ErrNeedsStatements means a holder can only be judged with the IdentityStatements feature gate.
 	ErrNeedsStatements = errors.New("identity needs the IdentityStatements feature gate")
+	// ErrPinned means the state of an identity does not extend what a consumer accepted before:
+	// it is older, or it starts from another anchor without a newer recovery.
+	ErrPinned = errors.New("state of the identity does not extend the pin of the consumer")
 )
 
 // Serving tells the paths that serve an identity whether a holder may serve it.
@@ -65,13 +68,15 @@ func (serving *Serving) Check(holder Holder) error {
 }
 
 // CheckBound returns nil when what a consumer bound from the holder at the reference may still be served.
-// The caller has no holder object, only the location and the identity hash it bound with.
+// The caller has no holder object, only the location, the identity hash it bound with
+// and the pin it kept, nil when it kept none.
 //
-// A holder that exists must be a member. A holder that is gone is not judged:
+// A holder that exists must be a member, and the state of the identity must extend the pin.
+// A holder that is gone is not judged:
 // the consumer keeps what it bound, as it did before signed identities,
 // and a holder that does not exist cannot change it any more.
 // With the gate off CheckBound always returns nil: the caller keeps the checks it had.
-func (serving *Serving) CheckBound(identityHash string, reference HolderReference) error {
+func (serving *Serving) CheckBound(identityHash string, reference HolderReference, pin *Pin) error {
 	if !serving.Enabled() {
 		return nil
 	}
@@ -82,7 +87,34 @@ func (serving *Serving) CheckBound(identityHash string, reference HolderReferenc
 	if !resolution.Holds(reference) {
 		return nil
 	}
-	return notMember(resolution, identityHash, reference)
+	if err := notMember(resolution, identityHash, reference); err != nil {
+		return err
+	}
+	if pin != nil && !resolution.Head.Extends(*pin) {
+		return fmt.Errorf("identity %q: %w", identityHash, ErrPinned)
+	}
+	return nil
+}
+
+// Pin returns the pin a consumer keeps after it accepted the current state of the identity.
+// current is the pin the consumer has, nil for a consumer that accepts the identity for the first time.
+// It returns ErrPinned when the state does not extend current, and ErrNotMember while nobody may serve the identity.
+// With the gate off the consumer keeps what it has.
+func (serving *Serving) Pin(identityHash string, current *Pin) (*Pin, error) {
+	if !serving.Enabled() {
+		return current, nil
+	}
+	resolution, err := serving.resolver.Resolve(identityHash)
+	if err != nil {
+		return nil, fmt.Errorf("resolving identity %q: %w", identityHash, err)
+	}
+	if resolution.Head == nil {
+		return nil, fmt.Errorf("identity %q is not valid: %w", identityHash, ErrNotMember)
+	}
+	if current != nil && !resolution.Head.Extends(*current) {
+		return nil, fmt.Errorf("identity %q: %w", identityHash, ErrPinned)
+	}
+	return &resolution.Head.Pin, nil
 }
 
 func (serving *Serving) check(identityHash string, reference HolderReference) error {

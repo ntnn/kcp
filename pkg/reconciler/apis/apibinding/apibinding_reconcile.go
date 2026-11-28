@@ -232,6 +232,27 @@ func (r *bindingReconciler) reconcile(ctx context.Context, apiBinding *apisv1alp
 		return reconcileStatusContinue, err
 	}
 
+	// Make sure the identity did not go back behind what this binding accepted
+	identityPin, err := r.pinIdentity(apiExport.Status.IdentityHash, boundIdentityPin(apiBinding, apiExport.Status.IdentityHash))
+	if err != nil {
+		conditions.MarkFalse(
+			apiBinding,
+			apisv1alpha2.APIExportValid,
+			identityv1alpha1.IdentityPinMismatchReason,
+			conditionsv1alpha1.ConditionSeverityWarning,
+			"Identity %s of APIExport %s|%s is not in a state this APIBinding accepts: %v",
+			apiExport.Status.IdentityHash,
+			apiExportPath,
+			workspaceRef.Name,
+			err,
+		)
+		if errors.Is(err, identity.ErrPinned) || errors.Is(err, identity.ErrNotMember) {
+			// Reconciled again when a holder of the identity changes.
+			return reconcileStatusContinue, nil
+		}
+		return reconcileStatusContinue, err
+	}
+
 	// Record the APIExport's host cluster name for lookup in webhooks.
 	// The full path is unreliable for this purpose.
 	apiBinding.Status.APIExportClusterName = logicalcluster.From(apiExport).String()
@@ -559,6 +580,7 @@ func (r *bindingReconciler) reconcile(ctx context.Context, apiBinding *apisv1alp
 				IdentityHash: apiExport.Status.IdentityHash,
 			},
 			StorageVersions: sortedStorageVersions,
+			IdentityPin:     identityPin,
 		}
 
 		found := false
@@ -842,4 +864,15 @@ func GenerateBoundCRD(schema *apisv1alpha1.APIResourceSchema) (*apiextensionsv1.
 	}
 
 	return crd, nil
+}
+
+// boundIdentityPin returns the pin the binding keeps for the identity, nil when it keeps none.
+// Every resource bound with one identity has the same pin.
+func boundIdentityPin(apiBinding *apisv1alpha2.APIBinding, identityHash string) *identityv1alpha1.Pin {
+	for _, bound := range apiBinding.Status.BoundResources {
+		if bound.Schema.IdentityHash == identityHash && bound.IdentityPin != nil {
+			return bound.IdentityPin
+		}
+	}
+	return nil
 }

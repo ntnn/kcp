@@ -232,6 +232,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &applyconfigurationidentityv1alpha1.HolderStatusApplyConfiguration{}
 	case identityv1alpha1.SchemeGroupVersion.WithKind("KeyOffer"):
 		return &applyconfigurationidentityv1alpha1.KeyOfferApplyConfiguration{}
+	case identityv1alpha1.SchemeGroupVersion.WithKind("Pin"):
+		return &applyconfigurationidentityv1alpha1.PinApplyConfiguration{}
 	case identityv1alpha1.SchemeGroupVersion.WithKind("PossessionProof"):
 		return &applyconfigurationidentityv1alpha1.PossessionProofApplyConfiguration{}
 	case identityv1alpha1.SchemeGroupVersion.WithKind("Recovery"):

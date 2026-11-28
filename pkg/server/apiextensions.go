@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	apiextensionshelpers "k8s.io/apiextensions-apiserver/pkg/apihelpers"
@@ -69,33 +70,40 @@ type apiBindingAwareCRDClusterLister struct {
 	apiBindingLister  apisv1alpha2listers.APIBindingClusterLister
 
 	getAPIExportByPath func(clusterPath logicalcluster.Path, name string) (*apisv1alpha2.APIExport, error)
-	// checkIdentity returns nil when the APIExport at the reference may serve the identity.
-	checkIdentity func(identityHash string, reference identity.HolderReference) error
+	// checkIdentity returns nil when the APIExport at the reference may serve the identity
+	// in a state that extends the pin of the consumer.
+	checkIdentity func(identityHash string, reference identity.HolderReference, pin *identity.Pin) error
 }
 
 // checkServedIdentity returns nil when a resource of the binding may be served in the workspace of the binding.
 // A binding that is being deleted is served whatever its APIExport is: it is served for deletion only,
 // and without that its objects could not be removed.
-func (c *apiBindingAwareCRDClusterLister) checkServedIdentity(apiBinding *apisv1alpha2.APIBinding, identityHash string) error {
+func (c *apiBindingAwareCRDClusterLister) checkServedIdentity(apiBinding *apisv1alpha2.APIBinding, boundResource apisv1alpha2.BoundAPIResource) error {
 	if !apiBinding.DeletionTimestamp.IsZero() {
 		return nil
 	}
-	return c.checkBoundIdentity(apiBinding, identityHash)
+	return c.checkBoundIdentity(apiBinding, boundResource)
 }
 
-// isNotMember reports whether an identity check ended with the answer that the APIExport is no member,
-// as opposed to no answer at all.
-func isNotMember(err error) bool {
-	return errors.Is(err, identity.ErrNotMember)
+// isRefusal reports whether an identity check ended with an answer, that the APIExport is no member
+// or that the identity does not extend the pin, as opposed to no answer at all.
+func isRefusal(err error) bool {
+	return errors.Is(err, identity.ErrNotMember) || errors.Is(err, identity.ErrPinned)
 }
 
-// checkBoundIdentity returns nil when the APIExport of the binding may serve the identity a resource was bound with.
+// checkBoundIdentity returns nil when the APIExport of the binding may serve the identity a resource was bound with,
+// in a state that extends what the binding accepted.
 // Objects of a resource that was bound from another export would end up among the objects of the identity.
-func (c *apiBindingAwareCRDClusterLister) checkBoundIdentity(apiBinding *apisv1alpha2.APIBinding, identityHash string) error {
+func (c *apiBindingAwareCRDClusterLister) checkBoundIdentity(apiBinding *apisv1alpha2.APIBinding, boundResource apisv1alpha2.BoundAPIResource) error {
+	identityHash := boundResource.Schema.IdentityHash
 	if identityHash == "" {
 		return nil
 	}
-	return c.checkIdentity(identityHash, holders.APIExportReference(logicalcluster.Name(apiBinding.Status.APIExportClusterName), apiBinding.Spec.Reference.Export.Name))
+	var pin *identity.Pin
+	if boundResource.IdentityPin != nil {
+		pin = new(identity.PinFromAPI(*boundResource.IdentityPin))
+	}
+	return c.checkIdentity(identityHash, holders.APIExportReference(logicalcluster.Name(apiBinding.Status.APIExportClusterName), apiBinding.Spec.Reference.Export.Name), pin)
 }
 
 func (c *apiBindingAwareCRDClusterLister) Cluster(name logicalcluster.Name) kcp.ClusterAwareCRDLister {
@@ -191,7 +199,7 @@ func (c *apiBindingAwareCRDLister) List(ctx context.Context, selector labels.Sel
 				continue
 			}
 
-			if err := c.checkServedIdentity(apiBinding, boundResource.Schema.IdentityHash); err != nil {
+			if err := c.checkServedIdentity(apiBinding, boundResource); err != nil {
 				logger.V(4).Info("skipping APIBinding CRD because its APIExport may not serve the identity", "reason", err.Error())
 				continue
 			}
@@ -433,9 +441,15 @@ func (c *apiBindingAwareCRDLister) getForIdentityWildcard(ctx context.Context, n
 	undecided := false
 	for _, obj := range apiBindings {
 		candidate := obj.(*apisv1alpha2.APIBinding)
-		if err := c.checkBoundIdentity(candidate, identity); err != nil {
+		bound := slices.IndexFunc(candidate.Status.BoundResources, func(r apisv1alpha2.BoundAPIResource) bool {
+			return r.Group == group && r.Resource == resource && r.Schema.IdentityHash == identity
+		})
+		if bound < 0 {
+			continue
+		}
+		if err := c.checkBoundIdentity(candidate, candidate.Status.BoundResources[bound]); err != nil {
 			logger.V(4).Info("skipping APIBinding because its APIExport may not serve the identity", "reason", err.Error())
-			if !isNotMember(err) {
+			if !isRefusal(err) {
 				undecided = true
 			}
 			continue
@@ -539,7 +553,7 @@ func (c *apiBindingAwareCRDLister) get(ctx context.Context, clusterName logicalc
 			matchingIdentity := identity == "" || boundResource.Schema.IdentityHash == identity
 
 			if boundResource.Group == group && boundResource.Resource == resource && matchingIdentity {
-				if err := c.checkServedIdentity(apiBinding, boundResource.Schema.IdentityHash); err != nil {
+				if err := c.checkServedIdentity(apiBinding, boundResource); err != nil {
 					// Unavailable, not gone: the resource is served again when the export may serve the identity again.
 					return nil, apierrors.NewServiceUnavailable(fmt.Sprintf("%s is currently unavailable: %v", name, err))
 				}

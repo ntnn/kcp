@@ -137,7 +137,7 @@ func TestServing_CheckBound(t *testing.T) {
 		t.Run(title, func(t *testing.T) {
 			t.Parallel()
 
-			err := cas.serving.CheckBound(cas.hash, cas.reference)
+			err := cas.serving.CheckBound(cas.hash, cas.reference, nil)
 			if cas.wantErr == nil {
 				require.NoError(t, err)
 				return
@@ -172,4 +172,140 @@ func TestCheckWithoutStatements(t *testing.T) {
 		status:    &identityv1alpha1.HolderStatus{Anchor: fix.anchor()},
 	}
 	require.ErrorIs(t, checkWithoutStatements(native), ErrNeedsStatements)
+}
+
+// pinned returns a resolver over one holder that publishes the record, and the pin of that state.
+func pinned(t *testing.T, fix fixture, record Record) (*Resolver, Pin) {
+	t.Helper()
+
+	holder := fix.holder(fix.owner, fix.hash, record, fix.keys[0])
+	resolver := NewResolver(fix.platformKeys())
+	resolver.Register("fake", IndexedHolders(fakeIndexer(t, holder), nil, fakeHoldersByHash, adaptFakeHolder))
+
+	state := Merge(fix.hash, []Record{record}, fix.platformKeys())
+	pin, err := PinOf(state)
+	require.NoError(t, err)
+	return resolver, pin
+}
+
+func TestServing_Pin(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	on := func() bool { return true }
+
+	older := Record{
+		Anchor:  fix.anchor(),
+		Current: new(fix.statement(fix.keys[0], fix.hash, 1, fix.owner)),
+	}
+	newer := Record{
+		Anchor:  fix.anchor(),
+		Current: new(fix.statement(fix.keys[0], fix.hash, 2, fix.owner)),
+	}
+	olderResolver, olderPin := pinned(t, fix, older)
+	newerResolver, newerPin := pinned(t, fix, newer)
+
+	t.Run("a consumer without a pin takes the pin of the state", func(t *testing.T) {
+		t.Parallel()
+
+		pin, err := NewServing(newerResolver, on).Pin(fix.hash, nil)
+		require.NoError(t, err)
+		assert.Equal(t, newerPin, *pin)
+	})
+
+	t.Run("a pin moves on when the state extends it", func(t *testing.T) {
+		t.Parallel()
+
+		pin, err := NewServing(newerResolver, on).Pin(fix.hash, &olderPin)
+		require.NoError(t, err)
+		assert.Equal(t, newerPin, *pin)
+	})
+
+	t.Run("S10: an older state is refused", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := NewServing(olderResolver, on).Pin(fix.hash, &newerPin)
+		require.ErrorIs(t, err, ErrPinned)
+	})
+
+	t.Run("an identity nobody may serve has no pin", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := NewServing(NewResolver(nil), on).Pin(fix.hash, nil)
+		require.ErrorIs(t, err, ErrNotMember)
+	})
+
+	t.Run("with the gate off the consumer keeps what it has", func(t *testing.T) {
+		t.Parallel()
+
+		off := NewServing(olderResolver, func() bool { return false })
+		pin, err := off.Pin(fix.hash, &newerPin)
+		require.NoError(t, err)
+		assert.Equal(t, &newerPin, pin)
+
+		pin, err = off.Pin(fix.hash, nil)
+		require.NoError(t, err)
+		assert.Nil(t, pin)
+	})
+}
+
+func TestServing_CheckBound_pin(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	on := func() bool { return true }
+
+	older := Record{
+		Anchor:  fix.anchor(),
+		Current: new(fix.statement(fix.keys[0], fix.hash, 1, fix.owner)),
+	}
+	newer := Record{
+		Anchor:  fix.anchor(),
+		Current: new(fix.statement(fix.keys[0], fix.hash, 2, fix.owner)),
+	}
+	olderResolver, olderPin := pinned(t, fix, older)
+	newerResolver, newerPin := pinned(t, fix, newer)
+
+	// S17: the anchor of an uncertified legacy identity is replaced, as someone with write access to the cache server could.
+	legacyOwner := fix.holder(fix.owner, fix.legacyHash, Record{Anchor: fix.anchor()}, fix.keys[0])
+	replaced := fix.holder(fix.owner, fix.legacyHash, Record{Anchor: PublicKey(fix.attacker)}, fix.attacker)
+	replacedResolver := NewResolver(nil)
+	replacedResolver.Register("fake", IndexedHolders(fakeIndexer(t, replaced), nil, fakeHoldersByHash, adaptFakeHolder))
+	legacyPin, err := PinOf(Merge(fix.legacyHash, []Record{Publish(legacyOwner).Record}, nil))
+	require.NoError(t, err)
+
+	oversized := newerPin
+	oversized.ChainLength = 5
+	negative := newerPin
+	negative.ChainLength = -1
+
+	cases := map[string]struct {
+		resolver  *Resolver
+		hash      string
+		reference HolderReference
+		pin       *Pin
+		wantErr   error
+	}{
+		"state equal to the pin":                         {newerResolver, fix.hash, fix.owner, &newerPin, nil},
+		"state that extends the pin":                     {newerResolver, fix.hash, fix.owner, &olderPin, nil},
+		"S10: state older than the pin":                  {olderResolver, fix.hash, fix.owner, &newerPin, ErrPinned},
+		"S17: replaced anchor of a legacy identity":      {replacedResolver, fix.legacyHash, fix.owner, &legacyPin, ErrPinned},
+		"replaced anchor without a pin is accepted (R8)": {replacedResolver, fix.legacyHash, fix.owner, nil, nil},
+		"pin with a chain longer than the state":         {newerResolver, fix.hash, fix.owner, &oversized, ErrPinned},
+		"pin with a negative chain length":               {newerResolver, fix.hash, fix.owner, &negative, ErrPinned},
+		"holder that is gone is not judged, pin or not":  {olderResolver, fix.hash, fix.third, &newerPin, nil},
+	}
+
+	for title, cas := range cases {
+		t.Run(title, func(t *testing.T) {
+			t.Parallel()
+
+			err := NewServing(cas.resolver, on).CheckBound(cas.hash, cas.reference, cas.pin)
+			if cas.wantErr == nil {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, cas.wantErr)
+		})
+	}
 }

@@ -2728,12 +2728,18 @@ func schema_sdk_apis_apis_v1alpha2_BoundAPIResource(ref common.ReferenceCallback
 							},
 						},
 					},
+					"identityPin": {
+						SchemaProps: spec.SchemaProps{
+							Description: "identityPin is what this binding accepted of the API identity of the bound API. A later state of the identity is accepted only when it extends the pin: the binding is not moved back to an older state of the identity or over to another master key chain. It is set with the IdentityStatements feature gate only.",
+							Ref:         ref(identityv1alpha1.Pin{}.OpenAPIModelName()),
+						},
+					},
 				},
 				Required: []string{"group", "resource", "schema"},
 			},
 		},
 		Dependencies: []string{
-			v1alpha2.BoundAPIResourceSchema{}.OpenAPIModelName()},
+			v1alpha2.BoundAPIResourceSchema{}.OpenAPIModelName(), identityv1alpha1.Pin{}.OpenAPIModelName()},
 	}
 }
 
@@ -3286,6 +3292,42 @@ func schema_sdk_apis_apis_v1alpha2_VirtualWorkspace(ref common.ReferenceCallback
 				Required: []string{"url"},
 			},
 		},
+	}
+}
+
+func schema_sdk_apis_apis_v1alpha2_boundIdentityPin(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "boundIdentityPin is the identity pin of one bound resource, as kept in StatusIdentityPinsAnnotation.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"group": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"resource": {
+						SchemaProps: spec.SchemaProps{
+							Default: "",
+							Type:    []string{"string"},
+							Format:  "",
+						},
+					},
+					"pin": {
+						SchemaProps: spec.SchemaProps{
+							Default: map[string]interface{}{},
+							Ref:     ref(identityv1alpha1.Pin{}.OpenAPIModelName()),
+						},
+					},
+				},
+				Required: []string{"group", "resource", "pin"},
+			},
+		},
+		Dependencies: []string{
+			identityv1alpha1.Pin{}.OpenAPIModelName()},
 	}
 }
 

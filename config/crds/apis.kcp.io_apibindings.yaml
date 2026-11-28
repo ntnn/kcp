@@ -907,6 +907,47 @@ spec:
                       description: group is the group of the bound API. Empty string
                         for the core API group.
                       type: string
+                    identityPin:
+                      description: |-
+                        identityPin is what this binding accepted of the API identity of the bound API.
+                        A later state of the identity is accepted only when it extends the pin:
+                        the binding is not moved back to an older state of the identity or over to another master key chain.
+                        It is set with the IdentityStatements feature gate only.
+                      properties:
+                        anchor:
+                          description: anchor is the key the chain of the identity
+                            starts from.
+                          format: byte
+                          maxLength: 44
+                          type: string
+                        chainLength:
+                          description: chainLength is the number of master key transitions
+                            that were accepted.
+                          format: int32
+                          type: integer
+                        generation:
+                          description: generation is the generation of the statement
+                            that was in force.
+                          format: int64
+                          type: integer
+                        lastTransition:
+                          description: lastTransition is the digest of the last accepted
+                            transition.
+                          maxLength: 64
+                          type: string
+                        recoveryCounter:
+                          description: recoveryCounter is the counter of the recovery
+                            the anchor comes from.
+                          format: int64
+                          type: integer
+                        statement:
+                          description: statement is the digest of the statement that
+                            was in force.
+                          maxLength: 64
+                          type: string
+                      required:
+                      - anchor
+                      type: object
                     resource:
                       description: |-
                         resource is the resource of the bound API.

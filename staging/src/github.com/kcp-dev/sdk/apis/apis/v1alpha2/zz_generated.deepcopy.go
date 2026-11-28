@@ -339,6 +339,11 @@ func (in *BoundAPIResource) DeepCopyInto(out *BoundAPIResource) {
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}
+	if in.IdentityPin != nil {
+		in, out := &in.IdentityPin, &out.IdentityPin
+		*out = new(identityv1alpha1.Pin)
+		(*in).DeepCopyInto(*out)
+	}
 	return
 }
 

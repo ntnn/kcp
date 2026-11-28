@@ -48,6 +48,7 @@ import (
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	"github.com/kcp-dev/sdk/apis/core"
 	corev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	kcpclientset "github.com/kcp-dev/sdk/client/clientset/versioned/cluster"
 	apisv1alpha2client "github.com/kcp-dev/sdk/client/clientset/versioned/typed/apis/v1alpha2"
 	apisv1alpha1informers "github.com/kcp-dev/sdk/client/informers/externalversions/apis/v1alpha1"
@@ -155,6 +156,17 @@ func NewController(
 		},
 		checkIdentity: func(export *apisv1alpha2.APIExport) error {
 			return identityServing.Check(holders.APIExport{APIExport: export})
+		},
+		pinIdentity: func(identityHash string, current *identityv1alpha1.Pin) (*identityv1alpha1.Pin, error) {
+			var pin *identity.Pin
+			if current != nil {
+				pin = new(identity.PinFromAPI(*current))
+			}
+			next, err := identityServing.Pin(identityHash, pin)
+			if err != nil || next == nil {
+				return nil, err
+			}
+			return new(identity.PinToAPI(*next)), nil
 		},
 
 		getAPIResourceSchema: informer.NewScopedGetterWithFallback[*apisv1alpha1.APIResourceSchema, apisv1alpha1listers.APIResourceSchemaLister](apiResourceSchemaInformer.Lister(), globalAPIResourceSchemaInformer.Lister()),
@@ -383,6 +395,9 @@ type controller struct {
 	getAPIExportsByIdentity func(identityHash string) ([]*apisv1alpha2.APIExport, error)
 	// checkIdentity returns nil when the APIExport may serve its identity.
 	checkIdentity func(apiExport *apisv1alpha2.APIExport) error
+	// pinIdentity returns the pin a binding keeps of an identity after accepting its current state,
+	// given the pin it has. It fails when the state does not extend that pin.
+	pinIdentity func(identityHash string, current *identityv1alpha1.Pin) (*identityv1alpha1.Pin, error)
 
 	getAPIResourceSchema func(clusterName logicalcluster.Name, name string) (*apisv1alpha1.APIResourceSchema, error)
 

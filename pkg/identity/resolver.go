@@ -134,6 +134,13 @@ func (resolver *Resolver) Resolve(identityHash string, extra ...Record) (Resolut
 	}
 	records = append(records, extra...)
 	resolution.State = Merge(identityHash, records, resolver.platformKeys)
+	if resolution.State.Valid() {
+		head, err := HeadOf(resolution.State)
+		if err != nil {
+			return Resolution{}, err
+		}
+		resolution.Head = &head
+	}
 
 	if cacheable {
 		resolver.mu.Lock()
@@ -230,6 +237,8 @@ func compareReferences(a, b HolderReference) int {
 // Resolution is the verified state of an identity together with its holders.
 type Resolution struct {
 	State State
+	// Head is the head of a valid state, nil when the state is not valid.
+	Head *Head
 	// Holders are the objects that claim the identity, ordered by logical cluster and name.
 	// Being listed here says nothing about being a member.
 	Holders []Published

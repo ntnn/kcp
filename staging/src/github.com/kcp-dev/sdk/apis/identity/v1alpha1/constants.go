@@ -61,9 +61,16 @@ const (
 	IdentityRecoveryConflictReason = "IdentityRecoveryConflict"
 )
 
-// IdentityNotServedReason is the reason on a consumer of an identity, such as an APIBinding,
-// whose provider may not serve the identity it claims.
-const IdentityNotServedReason = "IdentityNotServed"
+const (
+	// IdentityNotServedReason is the reason on a consumer of an identity, such as an APIBinding,
+	// whose provider may not serve the identity it claims.
+	IdentityNotServedReason = "IdentityNotServed"
+
+	// IdentityPinMismatchReason is the reason on a consumer of an identity, such as an APIBinding,
+	// when the state of the identity does not extend what the consumer accepted before:
+	// it is older, or it starts from another master key without a newer recovery.
+	IdentityPinMismatchReason = "IdentityPinMismatch"
+)
 
 const (
 	// IdentityAnchorVerified says whether the anchor of the identity is proven:

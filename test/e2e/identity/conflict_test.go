@@ -89,6 +89,24 @@ func (outside outsideKey) possessionProof(holder identity.HolderReference) ident
 	return identity.PossessionProofToAPI(proof)
 }
 
+// replaceStatement returns the statement in a form that replaces the one an APIExport has in a merge patch.
+// A merge patch keeps every field it does not mention: without the explicit nulls
+// the members of the old statement would stay and the signature of the new one would not verify.
+func replaceStatement(t *testing.T, statement identityv1alpha1.Statement) map[string]any {
+	t.Helper()
+
+	encoded, err := json.Marshal(statement)
+	require.NoError(t, err)
+	fields := map[string]any{}
+	require.NoError(t, json.Unmarshal(encoded, &fields))
+	for _, optional := range []string{"members", "nextMasterKey", "nextMasterProof"} {
+		if _, set := fields[optional]; !set {
+			fields[optional] = nil
+		}
+	}
+	return fields
+}
+
 // identityPatch returns a merge patch that sets fields of spec.identity of an APIExport.
 func identityPatch(t *testing.T, fields map[string]any) string {
 	t.Helper()
@@ -157,7 +175,7 @@ func TestStatementConflict(t *testing.T) {
 
 	t.Log("The master key signs a second statement with the same generation: the identity is invalid for every holder")
 	c.patchExport(t, namedPath, group, identityPatch(t, map[string]any{
-		"statement": outside.statement(1, named, owner),
+		"statement": replaceStatement(t, outside.statement(1, named, owner)),
 	}))
 	for _, path := range []logicalcluster.Path{ownerPath, namedPath} {
 		conflicted := c.eventuallyExport(t, path, group, identityIs(corev1.ConditionFalse, identityv1alpha1.IdentityStatementConflictReason))
@@ -174,7 +192,7 @@ func TestStatementConflict(t *testing.T) {
 
 	t.Log("A statement with a higher generation restores the identity")
 	c.patchExport(t, ownerPath, group, identityPatch(t, map[string]any{
-		"statement": outside.statement(2, named),
+		"statement": replaceStatement(t, outside.statement(2, named)),
 	}))
 	for _, path := range []logicalcluster.Path{ownerPath, namedPath} {
 		restored := c.eventuallyExport(t, path, group, identityValid)

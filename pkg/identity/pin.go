@@ -70,12 +70,38 @@ func PinOf(state State) (Pin, error) {
 	return pin, nil
 }
 
-// Extends reports whether a consumer that accepted pin may accept state.
-func Extends(pin Pin, state State) bool {
-	next, err := PinOf(state)
+// Head is the end of a valid state in the form a pin is compared with.
+// It is computed once per state, so that a pin can be checked on every request.
+type Head struct {
+	// Pin is the pin a consumer that accepts the state keeps.
+	Pin Pin
+	// transitions are the digests of the chain, in order.
+	transitions []string
+}
+
+// HeadOf returns the head of a valid state.
+func HeadOf(state State) (Head, error) {
+	pin, err := PinOf(state)
 	if err != nil {
-		return false
+		return Head{}, err
 	}
+	head := Head{
+		Pin:         pin,
+		transitions: make([]string, 0, len(state.Chain)),
+	}
+	for _, transition := range state.Chain {
+		digest, err := transition.Digest()
+		if err != nil {
+			return Head{}, fmt.Errorf("digesting a transition: %w", err)
+		}
+		head.transitions = append(head.transitions, digest)
+	}
+	return head, nil
+}
+
+// Extends reports whether a consumer that accepted pin may accept the state of the head.
+func (head Head) Extends(pin Pin) bool {
+	next := head.Pin
 
 	// Only a recovery moves the anchor, and only a newer one.
 	if next.RecoveryCounter != pin.RecoveryCounter {
@@ -85,18 +111,24 @@ func Extends(pin Pin, state State) bool {
 		return false
 	}
 
-	if next.ChainLength < pin.ChainLength {
+	if pin.ChainLength < 0 || next.ChainLength < pin.ChainLength {
 		return false
 	}
-	if pin.ChainLength > 0 {
-		digest, err := state.Chain[pin.ChainLength-1].Digest()
-		if err != nil || digest != pin.LastTransition {
-			return false
-		}
+	if pin.ChainLength > 0 && head.transitions[pin.ChainLength-1] != pin.LastTransition {
+		return false
 	}
 
 	if next.Generation != pin.Generation {
 		return next.Generation > pin.Generation
 	}
 	return next.Statement == pin.Statement
+}
+
+// Extends reports whether a consumer that accepted pin may accept state.
+func Extends(pin Pin, state State) bool {
+	head, err := HeadOf(state)
+	if err != nil {
+		return false
+	}
+	return head.Extends(pin)
 }
