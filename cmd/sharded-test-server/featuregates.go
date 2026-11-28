@@ -22,46 +22,52 @@ import (
 	"strings"
 )
 
-// featureGatesFlag is the flag feature gates are handed to a shard and to its virtual workspace server with.
-const featureGatesFlag = "--feature-gates="
+const (
+	// featureGatesFlag is the flag feature gates are handed to a shard and to its virtual workspace server with.
+	featureGatesFlag = "--feature-gates="
+	// platformKeysFileFlag is the flag the platform keys of API identities are handed
+	// to a shard and to its virtual workspace server with.
+	platformKeysFileFlag = "--identity-platform-keys-file="
+)
 
-// shardFeatureGates holds the feature gates given for single shards, by shard index.
-// It is the value of the --feature-gates-for-shard flag: index=gates, for example 1=SomeGate=false.
-type shardFeatureGates map[int][]string
+// perShardValues holds the values of a flag given for single shards, by shard index.
+// It is the value of a flag of the form index=value, for example 1=SomeGate=false.
+type perShardValues map[int][]string
 
-func (gates shardFeatureGates) String() string {
-	return fmt.Sprint(map[int][]string(gates))
+func (values perShardValues) String() string {
+	return fmt.Sprint(map[int][]string(values))
 }
 
-func (gates shardFeatureGates) Set(value string) error {
-	index, featureGates, found := strings.Cut(value, "=")
-	if !found || featureGates == "" {
-		return fmt.Errorf("expected index=gates, got %q", value)
+func (values perShardValues) Set(value string) error {
+	index, flagValue, found := strings.Cut(value, "=")
+	if !found || flagValue == "" {
+		return fmt.Errorf("expected index=value, got %q", value)
 	}
 	shard, err := strconv.Atoi(index)
 	if err != nil || shard < 0 {
 		return fmt.Errorf("expected a shard index before the first =, got %q", index)
 	}
-	gates[shard] = append(gates[shard], featureGates)
+	values[shard] = append(values[shard], flagValue)
 	return nil
 }
 
-// flagsFor returns the feature gate flags for the shard at the index.
+// flagsFor returns the values of the shard at the index as flags.
+// flag is the flag with its leading dashes and trailing equals sign.
 // They come after the flags every shard gets, so they win.
-func (gates shardFeatureGates) flagsFor(index int) []string {
-	flags := make([]string, 0, len(gates[index]))
-	for _, featureGates := range gates[index] {
-		flags = append(flags, featureGatesFlag+featureGates)
+func (values perShardValues) flagsFor(flag string, index int) []string {
+	flags := make([]string, 0, len(values[index]))
+	for _, value := range values[index] {
+		flags = append(flags, flag+value)
 	}
 	return flags
 }
 
-// featureGateFlags returns the feature gate flags among the flags of a shard.
-// The virtual workspace server of the shard has to run with the same gates.
-func featureGateFlags(shardFlags []string) []string {
+// virtualWorkspaceFlags returns the flags of a shard that its virtual workspace server has to run with as well:
+// feature gates and the platform keys of API identities.
+func virtualWorkspaceFlags(shardFlags []string) []string {
 	var flags []string
 	for _, flag := range shardFlags {
-		if strings.HasPrefix(flag, featureGatesFlag) {
+		if strings.HasPrefix(flag, featureGatesFlag) || strings.HasPrefix(flag, platformKeysFileFlag) {
 			flags = append(flags, flag)
 		}
 	}

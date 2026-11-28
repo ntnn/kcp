@@ -70,6 +70,7 @@ import (
 	bootstrappolicy "github.com/kcp-dev/kcp/pkg/authorization/bootstrap"
 	cacheclient "github.com/kcp-dev/kcp/pkg/cache/client"
 	kcpfeatures "github.com/kcp-dev/kcp/pkg/features"
+	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/pkg/informer"
 	"github.com/kcp-dev/kcp/pkg/objectcount"
 	permissionclaimlabler "github.com/kcp-dev/kcp/pkg/permissionclaim"
@@ -97,6 +98,7 @@ import (
 	coresreplicateclusterrole "github.com/kcp-dev/kcp/pkg/reconciler/core/replicateclusterrole"
 	corereplicateclusterrolebinding "github.com/kcp-dev/kcp/pkg/reconciler/core/replicateclusterrolebinding"
 	"github.com/kcp-dev/kcp/pkg/reconciler/core/shard"
+	"github.com/kcp-dev/kcp/pkg/reconciler/core/shardidentity"
 	"github.com/kcp-dev/kcp/pkg/reconciler/core/shardrepresentation"
 	"github.com/kcp-dev/kcp/pkg/reconciler/core/shardstatus"
 	"github.com/kcp-dev/kcp/pkg/reconciler/dynamicrestmapper"
@@ -659,6 +661,37 @@ func (s *Server) installWorkspaceScheduler(ctx context.Context, config *rest.Con
 		},
 	}); err != nil {
 		return err
+	}
+
+	if kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.IdentityStatements) {
+		shardIdentityConfig := rest.CopyConfig(config)
+		shardIdentityConfig = rest.AddUserAgent(shardIdentityConfig, shardidentity.ControllerName)
+		kcpClusterClient, err = kcpclientset.NewForConfig(shardIdentityConfig)
+		if err != nil {
+			return err
+		}
+
+		// Runs on every shard: the shards must agree on the platform keys,
+		// or they do not agree on which identities are valid.
+		shardIdentityController := shardidentity.NewController(
+			s.Options.Extra.ShardName,
+			identity.PlatformKeysDigest(s.IdentityResolver.PlatformKeys()),
+			kcpClusterClient,
+			s.CacheKcpSharedInformerFactory.Core().V1alpha1().Shards(),
+		)
+		if err := s.registerController(&controllerWrapper{
+			Name: shardidentity.ControllerName,
+			Wait: func(ctx context.Context, s *Server) error {
+				return wait.PollUntilContextCancel(ctx, waitPollInterval, true, func(ctx context.Context) (bool, error) {
+					return s.CacheKcpSharedInformerFactory.Core().V1alpha1().Shards().Informer().HasSynced(), nil
+				})
+			},
+			Runner: func(ctx context.Context) {
+				shardIdentityController.Start(ctx, 1)
+			},
+		}); err != nil {
+			return err
+		}
 	}
 
 	workspaceTypeConfig := rest.CopyConfig(config)

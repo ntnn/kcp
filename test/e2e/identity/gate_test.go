@@ -83,7 +83,8 @@ func newGatedServer(t *testing.T) *gatedServer {
 }
 
 // start stops a running server and starts it again with the IdentityStatements gate on or off.
-func (server *gatedServer) start(identityStatements bool) clients {
+// args are further arguments of the server.
+func (server *gatedServer) start(identityStatements bool, args ...string) clients {
 	server.t.Helper()
 
 	if server.running != nil {
@@ -98,10 +99,10 @@ func (server *gatedServer) start(identityStatements bool) clients {
 
 	server.running = kcptesting.PrivateKcpServer(server.serverT,
 		kcptestingserver.WithScratchDirectories(server.artifactDir, server.dataDir),
-		kcptestingserver.WithCustomArguments(
-			"--secure-port="+server.port,
-			"--feature-gates="+gates,
-		),
+		kcptestingserver.WithCustomArguments(append([]string{
+			"--secure-port=" + server.port,
+			"--feature-gates=" + gates,
+		}, args...)...),
 	)
 	return newClients(server.t, server.config())
 }

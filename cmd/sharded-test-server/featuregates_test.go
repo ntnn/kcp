@@ -23,29 +23,29 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestShardFeatureGates_Set(t *testing.T) {
+func TestPerShardValues_Set(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string]struct {
 		values  []string
-		want    shardFeatureGates
+		want    perShardValues
 		wantErr bool
 	}{
-		"one shard":               {[]string{"1=A=false"}, shardFeatureGates{1: {"A=false"}}, false},
-		"several gates":           {[]string{"1=A=false,B=true"}, shardFeatureGates{1: {"A=false,B=true"}}, false},
-		"two shards":              {[]string{"0=A=true", "2=A=false"}, shardFeatureGates{0: {"A=true"}, 2: {"A=false"}}, false},
-		"one shard given twice":   {[]string{"1=A=false", "1=B=true"}, shardFeatureGates{1: {"A=false", "B=true"}}, false},
-		"no index":                {[]string{"A=false"}, shardFeatureGates{}, true},
-		"negative index":          {[]string{"-1=A=false"}, shardFeatureGates{}, true},
-		"no gates":                {[]string{"1="}, shardFeatureGates{}, true},
-		"nothing after the index": {[]string{"1"}, shardFeatureGates{}, true},
+		"one shard":               {[]string{"1=A=false"}, perShardValues{1: {"A=false"}}, false},
+		"several gates":           {[]string{"1=A=false,B=true"}, perShardValues{1: {"A=false,B=true"}}, false},
+		"two shards":              {[]string{"0=A=true", "2=A=false"}, perShardValues{0: {"A=true"}, 2: {"A=false"}}, false},
+		"one shard given twice":   {[]string{"1=A=false", "1=B=true"}, perShardValues{1: {"A=false", "B=true"}}, false},
+		"no index":                {[]string{"A=false"}, perShardValues{}, true},
+		"negative index":          {[]string{"-1=A=false"}, perShardValues{}, true},
+		"no gates":                {[]string{"1="}, perShardValues{}, true},
+		"nothing after the index": {[]string{"1"}, perShardValues{}, true},
 	}
 
 	for title, cas := range cases {
 		t.Run(title, func(t *testing.T) {
 			t.Parallel()
 
-			gates := shardFeatureGates{}
+			gates := perShardValues{}
 			var err error
 			for _, value := range cas.values {
 				if err = gates.Set(value); err != nil {
@@ -62,20 +62,20 @@ func TestShardFeatureGates_Set(t *testing.T) {
 	}
 }
 
-func TestShardFeatureGates_flagsFor(t *testing.T) {
+func TestPerShardValues_flagsFor(t *testing.T) {
 	t.Parallel()
 
-	gates := shardFeatureGates{1: {"A=false", "B=true"}}
+	gates := perShardValues{1: {"A=false", "B=true"}}
 
-	assert.Equal(t, []string{"--feature-gates=A=false", "--feature-gates=B=true"}, gates.flagsFor(1))
-	assert.Empty(t, gates.flagsFor(0), "a shard without gates of its own gets none")
+	assert.Equal(t, []string{"--feature-gates=A=false", "--feature-gates=B=true"}, gates.flagsFor(featureGatesFlag, 1))
+	assert.Empty(t, gates.flagsFor(featureGatesFlag, 0), "a shard without gates of its own gets none")
 }
 
-func TestFeatureGateFlags(t *testing.T) {
+func TestVirtualWorkspaceFlags(t *testing.T) {
 	t.Parallel()
 
-	flags := []string{"--run-virtual-workspaces=false", "--feature-gates=A=true", "--v=2", "--feature-gates=B=false"}
+	flags := []string{"--run-virtual-workspaces=false", "--feature-gates=A=true", "--v=2", "--identity-platform-keys-file=/keys.pem", "--feature-gates=B=false"}
 
-	assert.Equal(t, []string{"--feature-gates=A=true", "--feature-gates=B=false"}, featureGateFlags(flags))
-	assert.Empty(t, featureGateFlags([]string{"--v=2"}))
+	assert.Equal(t, []string{"--feature-gates=A=true", "--identity-platform-keys-file=/keys.pem", "--feature-gates=B=false"}, virtualWorkspaceFlags(flags))
+	assert.Empty(t, virtualWorkspaceFlags([]string{"--v=2"}))
 }

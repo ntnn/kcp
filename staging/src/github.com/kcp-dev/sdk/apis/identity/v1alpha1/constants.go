@@ -34,6 +34,22 @@ const (
 )
 
 const (
+	// PlatformKeysDigestAnnotation is set by a shard on its own Shard object.
+	// Its value is a digest of the platform keys the shard accepts certifications and recoveries from.
+	// It is set with the IdentityStatements feature gate only.
+	PlatformKeysDigestAnnotation = "identity.kcp.io/platform-keys-digest"
+
+	// PlatformKeysInSync is a condition on the Shard object, set by the owning shard.
+	// It is True when every other shard publishes the same digest of platform keys.
+	PlatformKeysInSync conditionsv1alpha1.ConditionType = "IdentityPlatformKeysInSync"
+
+	// PlatformKeysDifferReason means another shard accepts other platform keys,
+	// or publishes none because it runs without the IdentityStatements feature gate.
+	// The shards do not agree on which identities are valid until their settings are equal.
+	PlatformKeysDifferReason = "PlatformKeysDiffer"
+)
+
+const (
 	// IdentityValid says whether the holder may serve its identity.
 	// It has the same type on every kind of holder.
 	IdentityValid conditionsv1alpha1.ConditionType = "IdentityValid"

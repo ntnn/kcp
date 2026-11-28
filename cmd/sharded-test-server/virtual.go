@@ -59,14 +59,14 @@ type VirtualWorkspace struct {
 	workDirPath string
 	logDirPath  string
 	args        []string
-	// gateArgs are the feature gate flags of the shard, which its virtual workspace server has to run with.
-	gateArgs []string
+	// sharedArgs are the flags of the shard that its virtual workspace server has to run with as well.
+	sharedArgs []string
 
 	terminatedCh <-chan error
 	writer       headWriter
 }
 
-func newVirtualWorkspace(ctx context.Context, index int, servingCA *crypto.CA, hostIP string, logDirPath, workDirPath string, clientCA *crypto.CA, cacheServerConfigPath string, featureGateFlags []string) (*VirtualWorkspace, error) {
+func newVirtualWorkspace(ctx context.Context, index int, servingCA *crypto.CA, hostIP string, logDirPath, workDirPath string, clientCA *crypto.CA, cacheServerConfigPath string, sharedFlags []string) (*VirtualWorkspace, error) {
 	logger := klog.FromContext(ctx)
 	wvDir := filepath.Join(workDirPath, fmt.Sprintf(".kcp-virtual-workspaces-%d", index))
 
@@ -217,7 +217,7 @@ func newVirtualWorkspace(ctx context.Context, index int, servingCA *crypto.CA, h
 		workDirPath: workDirPath,
 		logDirPath:  logDirPath,
 		args:        args,
-		gateArgs:    featureGateFlags,
+		sharedArgs:  sharedFlags,
 	}, nil
 }
 
@@ -239,7 +239,7 @@ func (v *VirtualWorkspace) start(ctx context.Context) error {
 
 	workdir, commandLine := kcptestingserver.Command("virtual-workspaces", strings.ToLower(prefix))
 	commandLine = append(commandLine, v.args...)
-	commandLine = append(commandLine, v.gateArgs...)
+	commandLine = append(commandLine, v.sharedArgs...)
 	commandLine = append(
 		commandLine,
 		"--authentication-skip-lookup",

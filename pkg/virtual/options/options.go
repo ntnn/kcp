@@ -39,7 +39,11 @@ import (
 	terminatingworkspaceoptions "github.com/kcp-dev/kcp/pkg/virtual/terminatingworkspaces/options"
 )
 
-const virtualWorkspacesFlagPrefix = "virtual-workspaces-"
+const (
+	virtualWorkspacesFlagPrefix = "virtual-workspaces-"
+
+	identityPlatformKeysFileFlag = "identity-platform-keys-file"
+)
 
 type Options struct {
 	APIExport              *apiexportoptions.APIExport
@@ -47,6 +51,10 @@ type Options struct {
 	InitializingWorkspaces *initializingworkspacesoptions.InitializingWorkspaces
 	MigratingWorkspaces    *migratingworkspacesoptions.MigratingWorkspaces
 	TerminatingWorkspaces  *terminatingworkspaceoptions.TerminatingWorkspaces
+
+	// IdentityPlatformKeysFile is the path of a file with the public keys
+	// that may certify and recover API identities.
+	IdentityPlatformKeysFile string
 }
 
 func NewOptions() *Options {
@@ -60,13 +68,17 @@ func NewOptions() *Options {
 }
 
 func (o *Options) Validate() []error {
-	var errs []error //nolint:prealloc
+	var errs []error
 
 	errs = append(errs, o.APIExport.Validate(virtualWorkspacesFlagPrefix)...)
 	errs = append(errs, o.APIResourceSchema.Validate(virtualWorkspacesFlagPrefix)...)
 	errs = append(errs, o.InitializingWorkspaces.Validate(virtualWorkspacesFlagPrefix)...)
 	errs = append(errs, o.MigratingWorkspaces.Validate(virtualWorkspacesFlagPrefix)...)
 	errs = append(errs, o.TerminatingWorkspaces.Validate(virtualWorkspacesFlagPrefix)...)
+
+	if _, err := identity.LoadPlatformKeys(o.IdentityPlatformKeysFile); err != nil {
+		errs = append(errs, fmt.Errorf("--%s: %w", identityPlatformKeysFileFlag, err))
+	}
 
 	return errs
 }
@@ -77,6 +89,10 @@ func (o *Options) AddFlags(fs *pflag.FlagSet) {
 	o.TerminatingWorkspaces.AddFlags(fs, virtualWorkspacesFlagPrefix)
 	o.APIExport.AddFlags(fs, virtualWorkspacesFlagPrefix)
 	o.APIResourceSchema.AddFlags(fs, virtualWorkspacesFlagPrefix)
+
+	fs.StringVar(&o.IdentityPlatformKeysFile, identityPlatformKeysFileFlag, o.IdentityPlatformKeysFile,
+		"Path to a file with the Ed25519 public keys, as PEM blocks of type PUBLIC KEY, that may certify and recover API identities. "+
+			"It must have the same keys on every shard and virtual workspace server. Used with the IdentityStatements feature gate only.")
 }
 
 // NewVirtualWorkspaces builds the configured virtual workspaces.
@@ -95,7 +111,11 @@ func (o *Options) NewVirtualWorkspaces(
 	wildcardKcpInformers, cachedKcpInformers kcpinformers.SharedInformerFactory,
 ) ([]rootapiserver.NamedVirtualWorkspace, error) {
 	// The virtual workspaces judge identities by what the cache server has, as they do for everything about APIExports.
-	identityResolver := identity.NewResolver(nil)
+	platformKeys, err := identity.LoadPlatformKeys(o.IdentityPlatformKeysFile)
+	if err != nil {
+		return nil, err
+	}
+	identityResolver := identity.NewResolver(platformKeys)
 	holders.RegisterAPIExports(identityResolver, nil, cachedKcpInformers.Apis().V1alpha2().APIExports())
 	// Without the cache APIs the informer of ClusterCachedResources never syncs,
 	// and no identity could be resolved while a kind of holder is unknown.

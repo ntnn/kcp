@@ -362,7 +362,11 @@ func NewConfig(ctx context.Context, opts kcpserveroptions.CompletedOptions) (*Co
 		informerKcpClient,
 		resyncPeriod,
 	)
-	c.IdentityResolver = identity.NewResolver(nil)
+	platformKeys, err := identity.LoadPlatformKeys(opts.Virtual.VirtualWorkspaces.IdentityPlatformKeysFile)
+	if err != nil {
+		return nil, err
+	}
+	c.IdentityResolver = identity.NewResolver(platformKeys)
 	holders.RegisterAPIExports(
 		c.IdentityResolver,
 		c.KcpSharedInformerFactory.Apis().V1alpha2().APIExports(),
