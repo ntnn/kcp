@@ -120,6 +120,11 @@ The command verifies the signatures itself. `Reported by kcp` is what the condit
 
 Knowing the hash is not enough to join an identity. The hash is public.
 
+!!! warning
+    A holder that may serve an identity reads and writes, through its virtual workspace, the objects of every consumer
+    of the identity on every shard, not only of the consumers that bound to it. Name only holders you trust with all
+    of it.
+
 ### Revoke a holder
 
 Remove it from `spec.identity.members`. The controller signs a statement without it.
@@ -228,6 +233,10 @@ The private key never enters kcp. The controller verifies and stores what you si
     ```
 
 `--print` prints the signed fields of `spec.identity` instead of writing them.
+
+Wait until a statement shows up in `kubectl kcp identity show` before you sign the next one. The command signs the
+generation after the one the holder publishes; two different statements with one generation are a conflict and stop
+the identity until you sign a higher generation with `--generation`.
 
 ## Consumers pin what they accepted
 
