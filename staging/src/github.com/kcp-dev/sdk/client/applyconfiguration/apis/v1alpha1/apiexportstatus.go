@@ -20,6 +20,7 @@ package v1alpha1
 
 import (
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
+	identityv1alpha1 "github.com/kcp-dev/sdk/client/applyconfiguration/identity/v1alpha1"
 )
 
 // APIExportStatusApplyConfiguration represents a declarative configuration of the APIExportStatus type for use
@@ -30,6 +31,9 @@ type APIExportStatusApplyConfiguration struct {
 	// identityHash is the hash of the API identity key of this APIExport. This value
 	// is immutable as soon as it is set.
 	IdentityHash *string `json:"identityHash,omitempty"`
+	// identity is the key event log of the identity. It is set with the
+	// KeyEventIdentities feature gate.
+	Identity *identityv1alpha1.HolderStatusApplyConfiguration `json:"identity,omitempty"`
 	// conditions is a list of conditions that apply to the APIExport.
 	Conditions *conditionsv1alpha1.Conditions `json:"conditions,omitempty"`
 	// virtualWorkspaces contains all APIExport virtual workspace URLs.
@@ -49,6 +53,14 @@ func APIExportStatus() *APIExportStatusApplyConfiguration {
 // If called multiple times, the IdentityHash field is set to the value of the last call.
 func (b *APIExportStatusApplyConfiguration) WithIdentityHash(value string) *APIExportStatusApplyConfiguration {
 	b.IdentityHash = &value
+	return b
+}
+
+// WithIdentity sets the Identity field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Identity field is set to the value of the last call.
+func (b *APIExportStatusApplyConfiguration) WithIdentity(value *identityv1alpha1.HolderStatusApplyConfiguration) *APIExportStatusApplyConfiguration {
+	b.Identity = value
 	return b
 }
 

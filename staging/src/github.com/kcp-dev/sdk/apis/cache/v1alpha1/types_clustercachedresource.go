@@ -20,6 +20,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 )
 
@@ -88,6 +89,8 @@ type Identity struct {
 	//
 	// +optional
 	SecretRef *corev1.SecretReference `json:"secretRef,omitempty"`
+
+	identityv1alpha1.HolderSpec `json:",inline"`
 }
 
 // GroupVersionResource identifies a resource.
@@ -167,6 +170,12 @@ type ClusterCachedResourceStatus struct {
 	// IdentityHash is a hash of the identity configuration
 	// +optional
 	IdentityHash string `json:"identityHash,omitempty"`
+
+	// identity is the key event log of the identity. It is set with the
+	// KeyEventIdentities feature gate.
+	//
+	// +optional
+	Identity *identityv1alpha1.HolderStatus `json:"identity,omitempty"`
 
 	// ResourceCount is the number of resources that match the label selector
 	// +optional

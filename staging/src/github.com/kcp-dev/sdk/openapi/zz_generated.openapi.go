@@ -33,6 +33,7 @@ import (
 	v1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	cachev1alpha1 "github.com/kcp-dev/sdk/apis/cache/v1alpha1"
 	corev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	migrationv1alpha1 "github.com/kcp-dev/sdk/apis/migration/v1alpha1"
 	tenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
@@ -134,6 +135,17 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		corev1alpha1.ShardResourceLimits{}.OpenAPIModelName():                         schema_sdk_apis_core_v1alpha1_ShardResourceLimits(ref),
 		corev1alpha1.ShardSpec{}.OpenAPIModelName():                                   schema_sdk_apis_core_v1alpha1_ShardSpec(ref),
 		corev1alpha1.ShardStatus{}.OpenAPIModelName():                                 schema_sdk_apis_core_v1alpha1_ShardStatus(ref),
+		identityv1alpha1.Event{}.OpenAPIModelName():                                   schema_sdk_apis_identity_v1alpha1_Event(ref),
+		identityv1alpha1.HolderReference{}.OpenAPIModelName():                         schema_sdk_apis_identity_v1alpha1_HolderReference(ref),
+		identityv1alpha1.HolderSpec{}.OpenAPIModelName():                              schema_sdk_apis_identity_v1alpha1_HolderSpec(ref),
+		identityv1alpha1.HolderStatus{}.OpenAPIModelName():                            schema_sdk_apis_identity_v1alpha1_HolderStatus(ref),
+		identityv1alpha1.InceptionEvent{}.OpenAPIModelName():                          schema_sdk_apis_identity_v1alpha1_InceptionEvent(ref),
+		identityv1alpha1.Pin{}.OpenAPIModelName():                                     schema_sdk_apis_identity_v1alpha1_Pin(ref),
+		identityv1alpha1.RecoveryEvent{}.OpenAPIModelName():                           schema_sdk_apis_identity_v1alpha1_RecoveryEvent(ref),
+		identityv1alpha1.RotateEvent{}.OpenAPIModelName():                             schema_sdk_apis_identity_v1alpha1_RotateEvent(ref),
+		identityv1alpha1.Seal{}.OpenAPIModelName():                                    schema_sdk_apis_identity_v1alpha1_Seal(ref),
+		identityv1alpha1.SharedMemberProof{}.OpenAPIModelName():                       schema_sdk_apis_identity_v1alpha1_SharedMemberProof(ref),
+		identityv1alpha1.Successor{}.OpenAPIModelName():                               schema_sdk_apis_identity_v1alpha1_Successor(ref),
 		migrationv1alpha1.EtcdEntry{}.OpenAPIModelName():                              schema_sdk_apis_migration_v1alpha1_EtcdEntry(ref),
 		migrationv1alpha1.EtcdEntryDigest{}.OpenAPIModelName():                        schema_sdk_apis_migration_v1alpha1_EtcdEntryDigest(ref),
 		migrationv1alpha1.LogicalClusterDigest{}.OpenAPIModelName():                   schema_sdk_apis_migration_v1alpha1_LogicalClusterDigest(ref),
@@ -1227,6 +1239,12 @@ func schema_sdk_apis_apis_v1alpha1_APIExportStatus(ref common.ReferenceCallback)
 							Format:      "",
 						},
 					},
+					"identity": {
+						SchemaProps: spec.SchemaProps{
+							Description: "identity is the key event log of the identity. It is set with the KeyEventIdentities feature gate.",
+							Ref:         ref(identityv1alpha1.HolderStatus{}.OpenAPIModelName()),
+						},
+					},
 					"conditions": {
 						SchemaProps: spec.SchemaProps{
 							Description: "conditions is a list of conditions that apply to the APIExport.",
@@ -1257,7 +1275,7 @@ func schema_sdk_apis_apis_v1alpha1_APIExportStatus(ref common.ReferenceCallback)
 			},
 		},
 		Dependencies: []string{
-			apisv1alpha1.VirtualWorkspace{}.OpenAPIModelName(), conditionsv1alpha1.Condition{}.OpenAPIModelName()},
+			apisv1alpha1.VirtualWorkspace{}.OpenAPIModelName(), identityv1alpha1.HolderStatus{}.OpenAPIModelName(), conditionsv1alpha1.Condition{}.OpenAPIModelName()},
 	}
 }
 
@@ -1885,11 +1903,67 @@ func schema_sdk_apis_apis_v1alpha1_Identity(ref common.ReferenceCallback) common
 							Ref:         ref("k8s.io/api/core/v1.SecretReference"),
 						},
 					},
+					"hash": {
+						SchemaProps: spec.SchemaProps{
+							Description: "hash joins the holder to an existing identity instead of creating one. The holder serves the identity once the log of the identity names it as member.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"members": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "members are the other holders that serve the identity. The holder itself is always a member. Only the holder with authority over the identity changes the members, a change rotates the key.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.HolderReference{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+					"successor": {
+						SchemaProps: spec.SchemaProps{
+							Description: "successor hands the authority over the identity to another holder.",
+							Ref:         ref(identityv1alpha1.Successor{}.OpenAPIModelName()),
+						},
+					},
+					"revokeSharedSecret": {
+						SchemaProps: spec.SchemaProps{
+							Description: "revokeSharedSecret stops holders that only have a copy of the secret of a legacy identity from being members. It cannot be undone.",
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
+					"recovery": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "recovery holds events to take into the log of the identity, most of all a recovery event the platform log seals. Events that do not verify are ignored.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.Event{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
 				},
 			},
 		},
 		Dependencies: []string{
-			"k8s.io/api/core/v1.SecretReference"},
+			identityv1alpha1.Event{}.OpenAPIModelName(), identityv1alpha1.HolderReference{}.OpenAPIModelName(), identityv1alpha1.Successor{}.OpenAPIModelName(), "k8s.io/api/core/v1.SecretReference"},
 	}
 }
 
@@ -2531,6 +2605,12 @@ func schema_sdk_apis_apis_v1alpha2_APIExportStatus(ref common.ReferenceCallback)
 							Format:      "",
 						},
 					},
+					"identity": {
+						SchemaProps: spec.SchemaProps{
+							Description: "identity is the key event log of the identity. It is set with the KeyEventIdentities feature gate.",
+							Ref:         ref(identityv1alpha1.HolderStatus{}.OpenAPIModelName()),
+						},
+					},
 					"conditions": {
 						SchemaProps: spec.SchemaProps{
 							Description: "conditions is a list of conditions that apply to the APIExport.",
@@ -2561,7 +2641,7 @@ func schema_sdk_apis_apis_v1alpha2_APIExportStatus(ref common.ReferenceCallback)
 			},
 		},
 		Dependencies: []string{
-			v1alpha2.VirtualWorkspace{}.OpenAPIModelName(), conditionsv1alpha1.Condition{}.OpenAPIModelName()},
+			v1alpha2.VirtualWorkspace{}.OpenAPIModelName(), identityv1alpha1.HolderStatus{}.OpenAPIModelName(), conditionsv1alpha1.Condition{}.OpenAPIModelName()},
 	}
 }
 
@@ -2829,11 +2909,67 @@ func schema_sdk_apis_apis_v1alpha2_Identity(ref common.ReferenceCallback) common
 							Ref:         ref("k8s.io/api/core/v1.SecretReference"),
 						},
 					},
+					"hash": {
+						SchemaProps: spec.SchemaProps{
+							Description: "hash joins the holder to an existing identity instead of creating one. The holder serves the identity once the log of the identity names it as member.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"members": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "members are the other holders that serve the identity. The holder itself is always a member. Only the holder with authority over the identity changes the members, a change rotates the key.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.HolderReference{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+					"successor": {
+						SchemaProps: spec.SchemaProps{
+							Description: "successor hands the authority over the identity to another holder.",
+							Ref:         ref(identityv1alpha1.Successor{}.OpenAPIModelName()),
+						},
+					},
+					"revokeSharedSecret": {
+						SchemaProps: spec.SchemaProps{
+							Description: "revokeSharedSecret stops holders that only have a copy of the secret of a legacy identity from being members. It cannot be undone.",
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
+					"recovery": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "recovery holds events to take into the log of the identity, most of all a recovery event the platform log seals. Events that do not verify are ignored.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.Event{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
 				},
 			},
 		},
 		Dependencies: []string{
-			"k8s.io/api/core/v1.SecretReference"},
+			identityv1alpha1.Event{}.OpenAPIModelName(), identityv1alpha1.HolderReference{}.OpenAPIModelName(), identityv1alpha1.Successor{}.OpenAPIModelName(), "k8s.io/api/core/v1.SecretReference"},
 	}
 }
 
@@ -3608,6 +3744,12 @@ func schema_sdk_apis_cache_v1alpha1_ClusterCachedResourceStatus(ref common.Refer
 							Format:      "",
 						},
 					},
+					"identity": {
+						SchemaProps: spec.SchemaProps{
+							Description: "identity is the key event log of the identity. It is set with the KeyEventIdentities feature gate.",
+							Ref:         ref(identityv1alpha1.HolderStatus{}.OpenAPIModelName()),
+						},
+					},
 					"resourceCounts": {
 						SchemaProps: spec.SchemaProps{
 							Description: "ResourceCount is the number of resources that match the label selector",
@@ -3638,7 +3780,7 @@ func schema_sdk_apis_cache_v1alpha1_ClusterCachedResourceStatus(ref common.Refer
 			},
 		},
 		Dependencies: []string{
-			cachev1alpha1.ResourceCount{}.OpenAPIModelName(), conditionsv1alpha1.Condition{}.OpenAPIModelName()},
+			cachev1alpha1.ResourceCount{}.OpenAPIModelName(), identityv1alpha1.HolderStatus{}.OpenAPIModelName(), conditionsv1alpha1.Condition{}.OpenAPIModelName()},
 	}
 }
 
@@ -3720,11 +3862,67 @@ func schema_sdk_apis_cache_v1alpha1_Identity(ref common.ReferenceCallback) commo
 							Ref:         ref("k8s.io/api/core/v1.SecretReference"),
 						},
 					},
+					"hash": {
+						SchemaProps: spec.SchemaProps{
+							Description: "hash joins the holder to an existing identity instead of creating one. The holder serves the identity once the log of the identity names it as member.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"members": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "members are the other holders that serve the identity. The holder itself is always a member. Only the holder with authority over the identity changes the members, a change rotates the key.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.HolderReference{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+					"successor": {
+						SchemaProps: spec.SchemaProps{
+							Description: "successor hands the authority over the identity to another holder.",
+							Ref:         ref(identityv1alpha1.Successor{}.OpenAPIModelName()),
+						},
+					},
+					"revokeSharedSecret": {
+						SchemaProps: spec.SchemaProps{
+							Description: "revokeSharedSecret stops holders that only have a copy of the secret of a legacy identity from being members. It cannot be undone.",
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
+					"recovery": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "recovery holds events to take into the log of the identity, most of all a recovery event the platform log seals. Events that do not verify are ignored.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.Event{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
 				},
 			},
 		},
 		Dependencies: []string{
-			"k8s.io/api/core/v1.SecretReference"},
+			identityv1alpha1.Event{}.OpenAPIModelName(), identityv1alpha1.HolderReference{}.OpenAPIModelName(), identityv1alpha1.Successor{}.OpenAPIModelName(), "k8s.io/api/core/v1.SecretReference"},
 	}
 }
 
@@ -4401,6 +4599,652 @@ func schema_sdk_apis_core_v1alpha1_ShardStatus(ref common.ReferenceCallback) com
 		},
 		Dependencies: []string{
 			conditionsv1alpha1.Condition{}.OpenAPIModelName(), "k8s.io/apimachinery/pkg/api/resource.Quantity"},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_Event(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "Event is one entry of the log of an identity. Exactly one of inception, rotate and recovery is set.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"inception": {
+						SchemaProps: spec.SchemaProps{
+							Description: "inception starts the log.",
+							Ref:         ref(identityv1alpha1.InceptionEvent{}.OpenAPIModelName()),
+						},
+					},
+					"rotate": {
+						SchemaProps: spec.SchemaProps{
+							Description: "rotate replaces the key that has authority over the identity.",
+							Ref:         ref(identityv1alpha1.RotateEvent{}.OpenAPIModelName()),
+						},
+					},
+					"recovery": {
+						SchemaProps: spec.SchemaProps{
+							Description: "recovery replaces the event at its position and everything after it. It is authorised by a seal in the platform log.",
+							Ref:         ref(identityv1alpha1.RecoveryEvent{}.OpenAPIModelName()),
+						},
+					},
+					"signature": {
+						SchemaProps: spec.SchemaProps{
+							Description: "signature is the signature of the key the event reveals over the event. A recovery event has none.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			identityv1alpha1.InceptionEvent{}.OpenAPIModelName(), identityv1alpha1.RecoveryEvent{}.OpenAPIModelName(), identityv1alpha1.RotateEvent{}.OpenAPIModelName()},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_HolderReference(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "HolderReference names an object that holds an identity.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"group": {
+						SchemaProps: spec.SchemaProps{
+							Description: "group is the API group of the holder.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"resource": {
+						SchemaProps: spec.SchemaProps{
+							Description: "resource is the resource of the holder, e.g. apiexports.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"cluster": {
+						SchemaProps: spec.SchemaProps{
+							Description: "cluster is the name of the logical cluster the holder lives in. It is not a workspace path.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"name": {
+						SchemaProps: spec.SchemaProps{
+							Description: "name is the name of the holder.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"resource", "cluster", "name"},
+			},
+		},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_HolderSpec(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "HolderSpec is what the owner of a holder wants of its identity. It is inlined into spec.identity of every kind that holds an identity and takes effect with the KeyEventIdentities feature gate.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"hash": {
+						SchemaProps: spec.SchemaProps{
+							Description: "hash joins the holder to an existing identity instead of creating one. The holder serves the identity once the log of the identity names it as member.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"members": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "members are the other holders that serve the identity. The holder itself is always a member. Only the holder with authority over the identity changes the members, a change rotates the key.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.HolderReference{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+					"successor": {
+						SchemaProps: spec.SchemaProps{
+							Description: "successor hands the authority over the identity to another holder.",
+							Ref:         ref(identityv1alpha1.Successor{}.OpenAPIModelName()),
+						},
+					},
+					"revokeSharedSecret": {
+						SchemaProps: spec.SchemaProps{
+							Description: "revokeSharedSecret stops holders that only have a copy of the secret of a legacy identity from being members. It cannot be undone.",
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
+					"recovery": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "recovery holds events to take into the log of the identity, most of all a recovery event the platform log seals. Events that do not verify are ignored.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.Event{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			identityv1alpha1.Event{}.OpenAPIModelName(), identityv1alpha1.HolderReference{}.OpenAPIModelName(), identityv1alpha1.Successor{}.OpenAPIModelName()},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_HolderStatus(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "HolderStatus is what a holder knows of its identity. Nothing in it is trusted because it is written here: every reader verifies the log.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"log": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "log is the chain of events of the identity, merged from every holder of the identity.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.Event{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+					"fork": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "fork holds two competing events that follow the last event of log. An identity with a fork is invalid until a recovery.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.Event{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+					"sharedMemberProof": {
+						SchemaProps: spec.SchemaProps{
+							Description: "sharedMemberProof shows that the holder has the shared member key of a legacy identity.",
+							Ref:         ref(identityv1alpha1.SharedMemberProof{}.OpenAPIModelName()),
+						},
+					},
+					"successorKeyDigest": {
+						SchemaProps: spec.SchemaProps{
+							Description: "successorKeyDigest is the digest of a key of the holder that no event committed to yet. A handover or a recovery commits to it.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"logStatus": {
+						SchemaProps: spec.SchemaProps{
+							Description: "logStatus tells how the hash of the identity is tied to its log.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			identityv1alpha1.Event{}.OpenAPIModelName(), identityv1alpha1.SharedMemberProof{}.OpenAPIModelName()},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_InceptionEvent(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "InceptionEvent starts a log. It is signed by publicKey.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"version": {
+						SchemaProps: spec.SchemaProps{
+							Description: "version is the format version of the event.",
+							Default:     0,
+							Type:        []string{"integer"},
+							Format:      "int32",
+						},
+					},
+					"algorithm": {
+						SchemaProps: spec.SchemaProps{
+							Description: "algorithm names the signature and digest algorithm of the event.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"publicKey": {
+						SchemaProps: spec.SchemaProps{
+							Description: "publicKey is the key that signs the event.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+					"nextKeyDigests": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "nextKeyDigests are the digests of the keys that may sign the next event.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"members": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "members are the holders that serve the identity.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.HolderReference{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+					"sharedMemberKey": {
+						SchemaProps: spec.SchemaProps{
+							Description: "sharedMemberKey is the public key a holder proves membership with when it is not named in members.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+				},
+				Required: []string{"version", "algorithm", "publicKey", "nextKeyDigests"},
+			},
+		},
+		Dependencies: []string{
+			identityv1alpha1.HolderReference{}.OpenAPIModelName()},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_Pin(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "Pin is the last state of an identity a consumer accepted. A consumer only accepts a log that extends its pin.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"sequence": {
+						SchemaProps: spec.SchemaProps{
+							Description: "sequence is the position of the last event accepted.",
+							Default:     0,
+							Type:        []string{"integer"},
+							Format:      "int64",
+						},
+					},
+					"digest": {
+						SchemaProps: spec.SchemaProps{
+							Description: "digest is the digest of the last event accepted.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"platformSequence": {
+						SchemaProps: spec.SchemaProps{
+							Description: "platformSequence is the position in the platform log of the seal of the last recovery accepted. It is zero without one.",
+							Type:        []string{"integer"},
+							Format:      "int64",
+						},
+					},
+				},
+				Required: []string{"digest"},
+			},
+		},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_RecoveryEvent(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "RecoveryEvent replaces the event at sequence and everything after it. It carries no signature, a seal in the platform log authorises it.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"version": {
+						SchemaProps: spec.SchemaProps{
+							Description: "version is the format version of the event.",
+							Default:     0,
+							Type:        []string{"integer"},
+							Format:      "int32",
+						},
+					},
+					"algorithm": {
+						SchemaProps: spec.SchemaProps{
+							Description: "algorithm names the signature and digest algorithm of the event.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"sequence": {
+						SchemaProps: spec.SchemaProps{
+							Description: "sequence is the position of the event in the log.",
+							Default:     0,
+							Type:        []string{"integer"},
+							Format:      "int64",
+						},
+					},
+					"previous": {
+						SchemaProps: spec.SchemaProps{
+							Description: "previous is the digest of the event before this one.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"nextKeyDigests": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "nextKeyDigests are the digests of the keys that may sign the next event.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"members": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "members are the holders that serve the identity.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.HolderReference{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"version", "algorithm", "sequence", "previous", "nextKeyDigests"},
+			},
+		},
+		Dependencies: []string{
+			identityv1alpha1.HolderReference{}.OpenAPIModelName()},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_RotateEvent(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "RotateEvent reveals publicKey, whose digest the previous event committed to, and is signed by it.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"version": {
+						SchemaProps: spec.SchemaProps{
+							Description: "version is the format version of the event.",
+							Default:     0,
+							Type:        []string{"integer"},
+							Format:      "int32",
+						},
+					},
+					"algorithm": {
+						SchemaProps: spec.SchemaProps{
+							Description: "algorithm names the signature and digest algorithm of the event.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"sequence": {
+						SchemaProps: spec.SchemaProps{
+							Description: "sequence is the position of the event in the log.",
+							Default:     0,
+							Type:        []string{"integer"},
+							Format:      "int64",
+						},
+					},
+					"previous": {
+						SchemaProps: spec.SchemaProps{
+							Description: "previous is the digest of the event before this one.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"publicKey": {
+						SchemaProps: spec.SchemaProps{
+							Description: "publicKey is the revealed key that signs the event.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+					"nextKeyDigests": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "nextKeyDigests are the digests of the keys that may sign the next event.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+					"members": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "members are the holders that serve the identity.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.HolderReference{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+					"sharedMemberKey": {
+						SchemaProps: spec.SchemaProps{
+							Description: "sharedMemberKey is the public key a holder proves membership with when it is not named in members. An event without it revokes the key.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+					"seals": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "seals anchor events of other logs. Only the platform log carries seals.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.Seal{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"version", "algorithm", "sequence", "previous", "publicKey", "nextKeyDigests"},
+			},
+		},
+		Dependencies: []string{
+			identityv1alpha1.HolderReference{}.OpenAPIModelName(), identityv1alpha1.Seal{}.OpenAPIModelName()},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_Seal(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "Seal anchors the digest of an event of another log.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"type": {
+						SchemaProps: spec.SchemaProps{
+							Description: "type tells what the seal authorises.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"identityHash": {
+						SchemaProps: spec.SchemaProps{
+							Description: "identityHash is the identity the sealed event belongs to.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"sequence": {
+						SchemaProps: spec.SchemaProps{
+							Description: "sequence is the position of the sealed recovery event. It is zero for a certification.",
+							Type:        []string{"integer"},
+							Format:      "int64",
+						},
+					},
+					"digest": {
+						SchemaProps: spec.SchemaProps{
+							Description: "digest is the digest of the sealed event.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"type", "identityHash", "digest"},
+			},
+		},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_SharedMemberProof(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "SharedMemberProof shows that a holder has the shared member key of an identity.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"signature": {
+						SchemaProps: spec.SchemaProps{
+							Description: "signature is the signature of the shared member key over the identity hash and the reference of the holder.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+				},
+				Required: []string{"signature"},
+			},
+		},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_Successor(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "Successor names the holder that receives the authority over an identity.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"holder": {
+						SchemaProps: spec.SchemaProps{
+							Description: "holder is the holder that receives the authority.",
+							Default:     map[string]interface{}{},
+							Ref:         ref(identityv1alpha1.HolderReference{}.OpenAPIModelName()),
+						},
+					},
+					"keyDigest": {
+						SchemaProps: spec.SchemaProps{
+							Description: "keyDigest is the digest of the successor key of that holder. It must be read from the workspace of the successor itself.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"holder", "keyDigest"},
+			},
+		},
+		Dependencies: []string{
+			identityv1alpha1.HolderReference{}.OpenAPIModelName()},
 	}
 }
 

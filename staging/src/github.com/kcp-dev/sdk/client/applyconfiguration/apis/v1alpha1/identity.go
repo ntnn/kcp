@@ -20,6 +20,8 @@ package v1alpha1
 
 import (
 	v1 "k8s.io/api/core/v1"
+
+	identityv1alpha1 "github.com/kcp-dev/sdk/client/applyconfiguration/identity/v1alpha1"
 )
 
 // IdentityApplyConfiguration represents a declarative configuration of the Identity type for use
@@ -29,7 +31,8 @@ import (
 // data of this APIExport are stored under.
 type IdentityApplyConfiguration struct {
 	// secretRef is a reference to a secret that contains the API identity in the 'key' file.
-	SecretRef *v1.SecretReference `json:"secretRef,omitempty"`
+	SecretRef                                     *v1.SecretReference `json:"secretRef,omitempty"`
+	identityv1alpha1.HolderSpecApplyConfiguration `json:""`
 }
 
 // IdentityApplyConfiguration constructs a declarative configuration of the Identity type for use with
@@ -43,5 +46,55 @@ func Identity() *IdentityApplyConfiguration {
 // If called multiple times, the SecretRef field is set to the value of the last call.
 func (b *IdentityApplyConfiguration) WithSecretRef(value v1.SecretReference) *IdentityApplyConfiguration {
 	b.SecretRef = &value
+	return b
+}
+
+// WithHash sets the Hash field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Hash field is set to the value of the last call.
+func (b *IdentityApplyConfiguration) WithHash(value string) *IdentityApplyConfiguration {
+	b.HolderSpecApplyConfiguration.Hash = &value
+	return b
+}
+
+// WithMembers adds the given value to the Members field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Members field.
+func (b *IdentityApplyConfiguration) WithMembers(values ...*identityv1alpha1.HolderReferenceApplyConfiguration) *IdentityApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithMembers")
+		}
+		b.HolderSpecApplyConfiguration.Members = append(b.HolderSpecApplyConfiguration.Members, *values[i])
+	}
+	return b
+}
+
+// WithSuccessor sets the Successor field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Successor field is set to the value of the last call.
+func (b *IdentityApplyConfiguration) WithSuccessor(value *identityv1alpha1.SuccessorApplyConfiguration) *IdentityApplyConfiguration {
+	b.HolderSpecApplyConfiguration.Successor = value
+	return b
+}
+
+// WithRevokeSharedSecret sets the RevokeSharedSecret field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the RevokeSharedSecret field is set to the value of the last call.
+func (b *IdentityApplyConfiguration) WithRevokeSharedSecret(value bool) *IdentityApplyConfiguration {
+	b.HolderSpecApplyConfiguration.RevokeSharedSecret = &value
+	return b
+}
+
+// WithRecovery adds the given value to the Recovery field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Recovery field.
+func (b *IdentityApplyConfiguration) WithRecovery(values ...*identityv1alpha1.EventApplyConfiguration) *IdentityApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithRecovery")
+		}
+		b.HolderSpecApplyConfiguration.Recovery = append(b.HolderSpecApplyConfiguration.Recovery, *values[i])
+	}
 	return b
 }

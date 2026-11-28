@@ -70,6 +70,367 @@ spec:
                   The identity is defaulted. A secret with the name of the APIExport is automatically
                   created.
                 properties:
+                  hash:
+                    description: |-
+                      hash joins the holder to an existing identity instead of creating one.
+                      The holder serves the identity once the log of the identity names it as member.
+                    pattern: ^[a-f0-9]{64}$
+                    type: string
+                  members:
+                    description: |-
+                      members are the other holders that serve the identity. The holder itself
+                      is always a member. Only the holder with authority over the identity
+                      changes the members, a change rotates the key.
+                    items:
+                      description: HolderReference names an object that holds an identity.
+                      properties:
+                        cluster:
+                          description: |-
+                            cluster is the name of the logical cluster the holder lives in.
+                            It is not a workspace path.
+                          maxLength: 63
+                          minLength: 1
+                          type: string
+                        group:
+                          description: group is the API group of the holder.
+                          maxLength: 253
+                          type: string
+                        name:
+                          description: name is the name of the holder.
+                          maxLength: 253
+                          minLength: 1
+                          type: string
+                        resource:
+                          description: resource is the resource of the holder, e.g.
+                            apiexports.
+                          maxLength: 63
+                          minLength: 1
+                          type: string
+                      required:
+                      - cluster
+                      - name
+                      - resource
+                      type: object
+                    maxItems: 15
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  recovery:
+                    description: |-
+                      recovery holds events to take into the log of the identity,
+                      most of all a recovery event the platform log seals.
+                      Events that do not verify are ignored.
+                    items:
+                      description: |-
+                        Event is one entry of the log of an identity. Exactly one of inception,
+                        rotate and recovery is set.
+                      properties:
+                        inception:
+                          description: inception starts the log.
+                          properties:
+                            algorithm:
+                              description: algorithm names the signature and digest
+                                algorithm of the event.
+                              maxLength: 63
+                              type: string
+                            members:
+                              description: members are the holders that serve the
+                                identity.
+                              items:
+                                description: HolderReference names an object that
+                                  holds an identity.
+                                properties:
+                                  cluster:
+                                    description: |-
+                                      cluster is the name of the logical cluster the holder lives in.
+                                      It is not a workspace path.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                  group:
+                                    description: group is the API group of the holder.
+                                    maxLength: 253
+                                    type: string
+                                  name:
+                                    description: name is the name of the holder.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  resource:
+                                    description: resource is the resource of the holder,
+                                      e.g. apiexports.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - cluster
+                                - name
+                                - resource
+                                type: object
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            nextKeyDigests:
+                              description: nextKeyDigests are the digests of the keys
+                                that may sign the next event.
+                              items:
+                                pattern: ^[a-f0-9]{64}$
+                                type: string
+                              maxItems: 4
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            publicKey:
+                              description: publicKey is the key that signs the event.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            sharedMemberKey:
+                              description: |-
+                                sharedMemberKey is the public key a holder proves membership with
+                                when it is not named in members.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            version:
+                              description: version is the format version of the event.
+                              format: int32
+                              type: integer
+                          required:
+                          - algorithm
+                          - nextKeyDigests
+                          - publicKey
+                          - version
+                          type: object
+                        recovery:
+                          description: |-
+                            recovery replaces the event at its position and everything after it.
+                            It is authorised by a seal in the platform log.
+                          properties:
+                            algorithm:
+                              description: algorithm names the signature and digest
+                                algorithm of the event.
+                              maxLength: 63
+                              type: string
+                            members:
+                              description: members are the holders that serve the
+                                identity.
+                              items:
+                                description: HolderReference names an object that
+                                  holds an identity.
+                                properties:
+                                  cluster:
+                                    description: |-
+                                      cluster is the name of the logical cluster the holder lives in.
+                                      It is not a workspace path.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                  group:
+                                    description: group is the API group of the holder.
+                                    maxLength: 253
+                                    type: string
+                                  name:
+                                    description: name is the name of the holder.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  resource:
+                                    description: resource is the resource of the holder,
+                                      e.g. apiexports.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - cluster
+                                - name
+                                - resource
+                                type: object
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            nextKeyDigests:
+                              description: nextKeyDigests are the digests of the keys
+                                that may sign the next event.
+                              items:
+                                pattern: ^[a-f0-9]{64}$
+                                type: string
+                              maxItems: 4
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            previous:
+                              description: previous is the digest of the event before
+                                this one.
+                              pattern: ^[a-f0-9]{64}$
+                              type: string
+                            sequence:
+                              description: sequence is the position of the event in
+                                the log.
+                              format: int64
+                              minimum: 1
+                              type: integer
+                            version:
+                              description: version is the format version of the event.
+                              format: int32
+                              type: integer
+                          required:
+                          - algorithm
+                          - nextKeyDigests
+                          - previous
+                          - sequence
+                          - version
+                          type: object
+                        rotate:
+                          description: rotate replaces the key that has authority
+                            over the identity.
+                          properties:
+                            algorithm:
+                              description: algorithm names the signature and digest
+                                algorithm of the event.
+                              maxLength: 63
+                              type: string
+                            members:
+                              description: members are the holders that serve the
+                                identity.
+                              items:
+                                description: HolderReference names an object that
+                                  holds an identity.
+                                properties:
+                                  cluster:
+                                    description: |-
+                                      cluster is the name of the logical cluster the holder lives in.
+                                      It is not a workspace path.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                  group:
+                                    description: group is the API group of the holder.
+                                    maxLength: 253
+                                    type: string
+                                  name:
+                                    description: name is the name of the holder.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  resource:
+                                    description: resource is the resource of the holder,
+                                      e.g. apiexports.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - cluster
+                                - name
+                                - resource
+                                type: object
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            nextKeyDigests:
+                              description: nextKeyDigests are the digests of the keys
+                                that may sign the next event.
+                              items:
+                                pattern: ^[a-f0-9]{64}$
+                                type: string
+                              maxItems: 4
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            previous:
+                              description: previous is the digest of the event before
+                                this one.
+                              pattern: ^[a-f0-9]{64}$
+                              type: string
+                            publicKey:
+                              description: publicKey is the revealed key that signs
+                                the event.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            seals:
+                              description: seals anchor events of other logs. Only
+                                the platform log carries seals.
+                              items:
+                                description: Seal anchors the digest of an event of
+                                  another log.
+                                properties:
+                                  digest:
+                                    description: digest is the digest of the sealed
+                                      event.
+                                    pattern: ^[a-f0-9]{64}$
+                                    type: string
+                                  identityHash:
+                                    description: identityHash is the identity the
+                                      sealed event belongs to.
+                                    pattern: ^[a-f0-9]{64}$
+                                    type: string
+                                  sequence:
+                                    description: |-
+                                      sequence is the position of the sealed recovery event.
+                                      It is zero for a certification.
+                                    format: int64
+                                    minimum: 0
+                                    type: integer
+                                  type:
+                                    description: type tells what the seal authorises.
+                                    enum:
+                                    - recovery
+                                    - certification
+                                    type: string
+                                required:
+                                - digest
+                                - identityHash
+                                - type
+                                type: object
+                              maxItems: 1024
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            sequence:
+                              description: sequence is the position of the event in
+                                the log.
+                              format: int64
+                              minimum: 1
+                              type: integer
+                            sharedMemberKey:
+                              description: |-
+                                sharedMemberKey is the public key a holder proves membership with
+                                when it is not named in members. An event without it revokes the key.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            version:
+                              description: version is the format version of the event.
+                              format: int32
+                              type: integer
+                          required:
+                          - algorithm
+                          - nextKeyDigests
+                          - previous
+                          - publicKey
+                          - sequence
+                          - version
+                          type: object
+                        signature:
+                          description: |-
+                            signature is the signature of the key the event reveals over the event.
+                            A recovery event has none.
+                          format: byte
+                          maxLength: 128
+                          type: string
+                      type: object
+                      x-kubernetes-validations:
+                      - message: exactly one of inception, rotate, recovery must be
+                          set
+                        rule: '(has(self.inception) ? 1 : 0) + (has(self.rotate) ?
+                          1 : 0) + (has(self.recovery) ? 1 : 0) == 1'
+                    maxItems: 128
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  revokeSharedSecret:
+                    description: |-
+                      revokeSharedSecret stops holders that only have a copy of the secret
+                      of a legacy identity from being members. It cannot be undone.
+                    type: boolean
                   secretRef:
                     description: secretRef is a reference to a secret that contains
                       the API identity in the 'key' file.
@@ -84,6 +445,50 @@ spec:
                         type: string
                     type: object
                     x-kubernetes-map-type: atomic
+                  successor:
+                    description: successor hands the authority over the identity to
+                      another holder.
+                    properties:
+                      holder:
+                        description: holder is the holder that receives the authority.
+                        properties:
+                          cluster:
+                            description: |-
+                              cluster is the name of the logical cluster the holder lives in.
+                              It is not a workspace path.
+                            maxLength: 63
+                            minLength: 1
+                            type: string
+                          group:
+                            description: group is the API group of the holder.
+                            maxLength: 253
+                            type: string
+                          name:
+                            description: name is the name of the holder.
+                            maxLength: 253
+                            minLength: 1
+                            type: string
+                          resource:
+                            description: resource is the resource of the holder, e.g.
+                              apiexports.
+                            maxLength: 63
+                            minLength: 1
+                            type: string
+                        required:
+                        - cluster
+                        - name
+                        - resource
+                        type: object
+                      keyDigest:
+                        description: |-
+                          keyDigest is the digest of the successor key of that holder.
+                          It must be read from the workspace of the successor itself.
+                        pattern: ^[a-f0-9]{64}$
+                        type: string
+                    required:
+                    - holder
+                    - keyDigest
+                    type: object
                 type: object
               latestResourceSchemas:
                 description: |-
@@ -265,6 +670,663 @@ spec:
                   - type
                   type: object
                 type: array
+              identity:
+                description: |-
+                  identity is the key event log of the identity. It is set with the
+                  KeyEventIdentities feature gate.
+                properties:
+                  fork:
+                    description: |-
+                      fork holds two competing events that follow the last event of log.
+                      An identity with a fork is invalid until a recovery.
+                    items:
+                      description: |-
+                        Event is one entry of the log of an identity. Exactly one of inception,
+                        rotate and recovery is set.
+                      properties:
+                        inception:
+                          description: inception starts the log.
+                          properties:
+                            algorithm:
+                              description: algorithm names the signature and digest
+                                algorithm of the event.
+                              maxLength: 63
+                              type: string
+                            members:
+                              description: members are the holders that serve the
+                                identity.
+                              items:
+                                description: HolderReference names an object that
+                                  holds an identity.
+                                properties:
+                                  cluster:
+                                    description: |-
+                                      cluster is the name of the logical cluster the holder lives in.
+                                      It is not a workspace path.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                  group:
+                                    description: group is the API group of the holder.
+                                    maxLength: 253
+                                    type: string
+                                  name:
+                                    description: name is the name of the holder.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  resource:
+                                    description: resource is the resource of the holder,
+                                      e.g. apiexports.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - cluster
+                                - name
+                                - resource
+                                type: object
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            nextKeyDigests:
+                              description: nextKeyDigests are the digests of the keys
+                                that may sign the next event.
+                              items:
+                                pattern: ^[a-f0-9]{64}$
+                                type: string
+                              maxItems: 4
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            publicKey:
+                              description: publicKey is the key that signs the event.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            sharedMemberKey:
+                              description: |-
+                                sharedMemberKey is the public key a holder proves membership with
+                                when it is not named in members.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            version:
+                              description: version is the format version of the event.
+                              format: int32
+                              type: integer
+                          required:
+                          - algorithm
+                          - nextKeyDigests
+                          - publicKey
+                          - version
+                          type: object
+                        recovery:
+                          description: |-
+                            recovery replaces the event at its position and everything after it.
+                            It is authorised by a seal in the platform log.
+                          properties:
+                            algorithm:
+                              description: algorithm names the signature and digest
+                                algorithm of the event.
+                              maxLength: 63
+                              type: string
+                            members:
+                              description: members are the holders that serve the
+                                identity.
+                              items:
+                                description: HolderReference names an object that
+                                  holds an identity.
+                                properties:
+                                  cluster:
+                                    description: |-
+                                      cluster is the name of the logical cluster the holder lives in.
+                                      It is not a workspace path.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                  group:
+                                    description: group is the API group of the holder.
+                                    maxLength: 253
+                                    type: string
+                                  name:
+                                    description: name is the name of the holder.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  resource:
+                                    description: resource is the resource of the holder,
+                                      e.g. apiexports.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - cluster
+                                - name
+                                - resource
+                                type: object
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            nextKeyDigests:
+                              description: nextKeyDigests are the digests of the keys
+                                that may sign the next event.
+                              items:
+                                pattern: ^[a-f0-9]{64}$
+                                type: string
+                              maxItems: 4
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            previous:
+                              description: previous is the digest of the event before
+                                this one.
+                              pattern: ^[a-f0-9]{64}$
+                              type: string
+                            sequence:
+                              description: sequence is the position of the event in
+                                the log.
+                              format: int64
+                              minimum: 1
+                              type: integer
+                            version:
+                              description: version is the format version of the event.
+                              format: int32
+                              type: integer
+                          required:
+                          - algorithm
+                          - nextKeyDigests
+                          - previous
+                          - sequence
+                          - version
+                          type: object
+                        rotate:
+                          description: rotate replaces the key that has authority
+                            over the identity.
+                          properties:
+                            algorithm:
+                              description: algorithm names the signature and digest
+                                algorithm of the event.
+                              maxLength: 63
+                              type: string
+                            members:
+                              description: members are the holders that serve the
+                                identity.
+                              items:
+                                description: HolderReference names an object that
+                                  holds an identity.
+                                properties:
+                                  cluster:
+                                    description: |-
+                                      cluster is the name of the logical cluster the holder lives in.
+                                      It is not a workspace path.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                  group:
+                                    description: group is the API group of the holder.
+                                    maxLength: 253
+                                    type: string
+                                  name:
+                                    description: name is the name of the holder.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  resource:
+                                    description: resource is the resource of the holder,
+                                      e.g. apiexports.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - cluster
+                                - name
+                                - resource
+                                type: object
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            nextKeyDigests:
+                              description: nextKeyDigests are the digests of the keys
+                                that may sign the next event.
+                              items:
+                                pattern: ^[a-f0-9]{64}$
+                                type: string
+                              maxItems: 4
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            previous:
+                              description: previous is the digest of the event before
+                                this one.
+                              pattern: ^[a-f0-9]{64}$
+                              type: string
+                            publicKey:
+                              description: publicKey is the revealed key that signs
+                                the event.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            seals:
+                              description: seals anchor events of other logs. Only
+                                the platform log carries seals.
+                              items:
+                                description: Seal anchors the digest of an event of
+                                  another log.
+                                properties:
+                                  digest:
+                                    description: digest is the digest of the sealed
+                                      event.
+                                    pattern: ^[a-f0-9]{64}$
+                                    type: string
+                                  identityHash:
+                                    description: identityHash is the identity the
+                                      sealed event belongs to.
+                                    pattern: ^[a-f0-9]{64}$
+                                    type: string
+                                  sequence:
+                                    description: |-
+                                      sequence is the position of the sealed recovery event.
+                                      It is zero for a certification.
+                                    format: int64
+                                    minimum: 0
+                                    type: integer
+                                  type:
+                                    description: type tells what the seal authorises.
+                                    enum:
+                                    - recovery
+                                    - certification
+                                    type: string
+                                required:
+                                - digest
+                                - identityHash
+                                - type
+                                type: object
+                              maxItems: 1024
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            sequence:
+                              description: sequence is the position of the event in
+                                the log.
+                              format: int64
+                              minimum: 1
+                              type: integer
+                            sharedMemberKey:
+                              description: |-
+                                sharedMemberKey is the public key a holder proves membership with
+                                when it is not named in members. An event without it revokes the key.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            version:
+                              description: version is the format version of the event.
+                              format: int32
+                              type: integer
+                          required:
+                          - algorithm
+                          - nextKeyDigests
+                          - previous
+                          - publicKey
+                          - sequence
+                          - version
+                          type: object
+                        signature:
+                          description: |-
+                            signature is the signature of the key the event reveals over the event.
+                            A recovery event has none.
+                          format: byte
+                          maxLength: 128
+                          type: string
+                      type: object
+                      x-kubernetes-validations:
+                      - message: exactly one of inception, rotate, recovery must be
+                          set
+                        rule: '(has(self.inception) ? 1 : 0) + (has(self.rotate) ?
+                          1 : 0) + (has(self.recovery) ? 1 : 0) == 1'
+                    maxItems: 2
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  log:
+                    description: |-
+                      log is the chain of events of the identity,
+                      merged from every holder of the identity.
+                    items:
+                      description: |-
+                        Event is one entry of the log of an identity. Exactly one of inception,
+                        rotate and recovery is set.
+                      properties:
+                        inception:
+                          description: inception starts the log.
+                          properties:
+                            algorithm:
+                              description: algorithm names the signature and digest
+                                algorithm of the event.
+                              maxLength: 63
+                              type: string
+                            members:
+                              description: members are the holders that serve the
+                                identity.
+                              items:
+                                description: HolderReference names an object that
+                                  holds an identity.
+                                properties:
+                                  cluster:
+                                    description: |-
+                                      cluster is the name of the logical cluster the holder lives in.
+                                      It is not a workspace path.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                  group:
+                                    description: group is the API group of the holder.
+                                    maxLength: 253
+                                    type: string
+                                  name:
+                                    description: name is the name of the holder.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  resource:
+                                    description: resource is the resource of the holder,
+                                      e.g. apiexports.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - cluster
+                                - name
+                                - resource
+                                type: object
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            nextKeyDigests:
+                              description: nextKeyDigests are the digests of the keys
+                                that may sign the next event.
+                              items:
+                                pattern: ^[a-f0-9]{64}$
+                                type: string
+                              maxItems: 4
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            publicKey:
+                              description: publicKey is the key that signs the event.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            sharedMemberKey:
+                              description: |-
+                                sharedMemberKey is the public key a holder proves membership with
+                                when it is not named in members.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            version:
+                              description: version is the format version of the event.
+                              format: int32
+                              type: integer
+                          required:
+                          - algorithm
+                          - nextKeyDigests
+                          - publicKey
+                          - version
+                          type: object
+                        recovery:
+                          description: |-
+                            recovery replaces the event at its position and everything after it.
+                            It is authorised by a seal in the platform log.
+                          properties:
+                            algorithm:
+                              description: algorithm names the signature and digest
+                                algorithm of the event.
+                              maxLength: 63
+                              type: string
+                            members:
+                              description: members are the holders that serve the
+                                identity.
+                              items:
+                                description: HolderReference names an object that
+                                  holds an identity.
+                                properties:
+                                  cluster:
+                                    description: |-
+                                      cluster is the name of the logical cluster the holder lives in.
+                                      It is not a workspace path.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                  group:
+                                    description: group is the API group of the holder.
+                                    maxLength: 253
+                                    type: string
+                                  name:
+                                    description: name is the name of the holder.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  resource:
+                                    description: resource is the resource of the holder,
+                                      e.g. apiexports.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - cluster
+                                - name
+                                - resource
+                                type: object
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            nextKeyDigests:
+                              description: nextKeyDigests are the digests of the keys
+                                that may sign the next event.
+                              items:
+                                pattern: ^[a-f0-9]{64}$
+                                type: string
+                              maxItems: 4
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            previous:
+                              description: previous is the digest of the event before
+                                this one.
+                              pattern: ^[a-f0-9]{64}$
+                              type: string
+                            sequence:
+                              description: sequence is the position of the event in
+                                the log.
+                              format: int64
+                              minimum: 1
+                              type: integer
+                            version:
+                              description: version is the format version of the event.
+                              format: int32
+                              type: integer
+                          required:
+                          - algorithm
+                          - nextKeyDigests
+                          - previous
+                          - sequence
+                          - version
+                          type: object
+                        rotate:
+                          description: rotate replaces the key that has authority
+                            over the identity.
+                          properties:
+                            algorithm:
+                              description: algorithm names the signature and digest
+                                algorithm of the event.
+                              maxLength: 63
+                              type: string
+                            members:
+                              description: members are the holders that serve the
+                                identity.
+                              items:
+                                description: HolderReference names an object that
+                                  holds an identity.
+                                properties:
+                                  cluster:
+                                    description: |-
+                                      cluster is the name of the logical cluster the holder lives in.
+                                      It is not a workspace path.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                  group:
+                                    description: group is the API group of the holder.
+                                    maxLength: 253
+                                    type: string
+                                  name:
+                                    description: name is the name of the holder.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  resource:
+                                    description: resource is the resource of the holder,
+                                      e.g. apiexports.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - cluster
+                                - name
+                                - resource
+                                type: object
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            nextKeyDigests:
+                              description: nextKeyDigests are the digests of the keys
+                                that may sign the next event.
+                              items:
+                                pattern: ^[a-f0-9]{64}$
+                                type: string
+                              maxItems: 4
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            previous:
+                              description: previous is the digest of the event before
+                                this one.
+                              pattern: ^[a-f0-9]{64}$
+                              type: string
+                            publicKey:
+                              description: publicKey is the revealed key that signs
+                                the event.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            seals:
+                              description: seals anchor events of other logs. Only
+                                the platform log carries seals.
+                              items:
+                                description: Seal anchors the digest of an event of
+                                  another log.
+                                properties:
+                                  digest:
+                                    description: digest is the digest of the sealed
+                                      event.
+                                    pattern: ^[a-f0-9]{64}$
+                                    type: string
+                                  identityHash:
+                                    description: identityHash is the identity the
+                                      sealed event belongs to.
+                                    pattern: ^[a-f0-9]{64}$
+                                    type: string
+                                  sequence:
+                                    description: |-
+                                      sequence is the position of the sealed recovery event.
+                                      It is zero for a certification.
+                                    format: int64
+                                    minimum: 0
+                                    type: integer
+                                  type:
+                                    description: type tells what the seal authorises.
+                                    enum:
+                                    - recovery
+                                    - certification
+                                    type: string
+                                required:
+                                - digest
+                                - identityHash
+                                - type
+                                type: object
+                              maxItems: 1024
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            sequence:
+                              description: sequence is the position of the event in
+                                the log.
+                              format: int64
+                              minimum: 1
+                              type: integer
+                            sharedMemberKey:
+                              description: |-
+                                sharedMemberKey is the public key a holder proves membership with
+                                when it is not named in members. An event without it revokes the key.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            version:
+                              description: version is the format version of the event.
+                              format: int32
+                              type: integer
+                          required:
+                          - algorithm
+                          - nextKeyDigests
+                          - previous
+                          - publicKey
+                          - sequence
+                          - version
+                          type: object
+                        signature:
+                          description: |-
+                            signature is the signature of the key the event reveals over the event.
+                            A recovery event has none.
+                          format: byte
+                          maxLength: 128
+                          type: string
+                      type: object
+                      x-kubernetes-validations:
+                      - message: exactly one of inception, rotate, recovery must be
+                          set
+                        rule: '(has(self.inception) ? 1 : 0) + (has(self.rotate) ?
+                          1 : 0) + (has(self.recovery) ? 1 : 0) == 1'
+                    maxItems: 128
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  logStatus:
+                    description: logStatus tells how the hash of the identity is tied
+                      to its log.
+                    enum:
+                    - Native
+                    - Certified
+                    - Unverified
+                    type: string
+                  sharedMemberProof:
+                    description: |-
+                      sharedMemberProof shows that the holder has the shared member key
+                      of a legacy identity.
+                    properties:
+                      signature:
+                        description: |-
+                          signature is the signature of the shared member key
+                          over the identity hash and the reference of the holder.
+                        format: byte
+                        maxLength: 128
+                        type: string
+                    required:
+                    - signature
+                    type: object
+                  successorKeyDigest:
+                    description: |-
+                      successorKeyDigest is the digest of a key of the holder that no event
+                      committed to yet. A handover or a recovery commits to it.
+                    pattern: ^[a-f0-9]{64}$
+                    type: string
+                type: object
               identityHash:
                 description: |-
                   identityHash is the hash of the API identity key of this APIExport. This value
@@ -341,6 +1403,367 @@ spec:
                   The identity is defaulted. A secret with the name of the APIExport is automatically
                   created.
                 properties:
+                  hash:
+                    description: |-
+                      hash joins the holder to an existing identity instead of creating one.
+                      The holder serves the identity once the log of the identity names it as member.
+                    pattern: ^[a-f0-9]{64}$
+                    type: string
+                  members:
+                    description: |-
+                      members are the other holders that serve the identity. The holder itself
+                      is always a member. Only the holder with authority over the identity
+                      changes the members, a change rotates the key.
+                    items:
+                      description: HolderReference names an object that holds an identity.
+                      properties:
+                        cluster:
+                          description: |-
+                            cluster is the name of the logical cluster the holder lives in.
+                            It is not a workspace path.
+                          maxLength: 63
+                          minLength: 1
+                          type: string
+                        group:
+                          description: group is the API group of the holder.
+                          maxLength: 253
+                          type: string
+                        name:
+                          description: name is the name of the holder.
+                          maxLength: 253
+                          minLength: 1
+                          type: string
+                        resource:
+                          description: resource is the resource of the holder, e.g.
+                            apiexports.
+                          maxLength: 63
+                          minLength: 1
+                          type: string
+                      required:
+                      - cluster
+                      - name
+                      - resource
+                      type: object
+                    maxItems: 15
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  recovery:
+                    description: |-
+                      recovery holds events to take into the log of the identity,
+                      most of all a recovery event the platform log seals.
+                      Events that do not verify are ignored.
+                    items:
+                      description: |-
+                        Event is one entry of the log of an identity. Exactly one of inception,
+                        rotate and recovery is set.
+                      properties:
+                        inception:
+                          description: inception starts the log.
+                          properties:
+                            algorithm:
+                              description: algorithm names the signature and digest
+                                algorithm of the event.
+                              maxLength: 63
+                              type: string
+                            members:
+                              description: members are the holders that serve the
+                                identity.
+                              items:
+                                description: HolderReference names an object that
+                                  holds an identity.
+                                properties:
+                                  cluster:
+                                    description: |-
+                                      cluster is the name of the logical cluster the holder lives in.
+                                      It is not a workspace path.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                  group:
+                                    description: group is the API group of the holder.
+                                    maxLength: 253
+                                    type: string
+                                  name:
+                                    description: name is the name of the holder.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  resource:
+                                    description: resource is the resource of the holder,
+                                      e.g. apiexports.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - cluster
+                                - name
+                                - resource
+                                type: object
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            nextKeyDigests:
+                              description: nextKeyDigests are the digests of the keys
+                                that may sign the next event.
+                              items:
+                                pattern: ^[a-f0-9]{64}$
+                                type: string
+                              maxItems: 4
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            publicKey:
+                              description: publicKey is the key that signs the event.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            sharedMemberKey:
+                              description: |-
+                                sharedMemberKey is the public key a holder proves membership with
+                                when it is not named in members.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            version:
+                              description: version is the format version of the event.
+                              format: int32
+                              type: integer
+                          required:
+                          - algorithm
+                          - nextKeyDigests
+                          - publicKey
+                          - version
+                          type: object
+                        recovery:
+                          description: |-
+                            recovery replaces the event at its position and everything after it.
+                            It is authorised by a seal in the platform log.
+                          properties:
+                            algorithm:
+                              description: algorithm names the signature and digest
+                                algorithm of the event.
+                              maxLength: 63
+                              type: string
+                            members:
+                              description: members are the holders that serve the
+                                identity.
+                              items:
+                                description: HolderReference names an object that
+                                  holds an identity.
+                                properties:
+                                  cluster:
+                                    description: |-
+                                      cluster is the name of the logical cluster the holder lives in.
+                                      It is not a workspace path.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                  group:
+                                    description: group is the API group of the holder.
+                                    maxLength: 253
+                                    type: string
+                                  name:
+                                    description: name is the name of the holder.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  resource:
+                                    description: resource is the resource of the holder,
+                                      e.g. apiexports.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - cluster
+                                - name
+                                - resource
+                                type: object
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            nextKeyDigests:
+                              description: nextKeyDigests are the digests of the keys
+                                that may sign the next event.
+                              items:
+                                pattern: ^[a-f0-9]{64}$
+                                type: string
+                              maxItems: 4
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            previous:
+                              description: previous is the digest of the event before
+                                this one.
+                              pattern: ^[a-f0-9]{64}$
+                              type: string
+                            sequence:
+                              description: sequence is the position of the event in
+                                the log.
+                              format: int64
+                              minimum: 1
+                              type: integer
+                            version:
+                              description: version is the format version of the event.
+                              format: int32
+                              type: integer
+                          required:
+                          - algorithm
+                          - nextKeyDigests
+                          - previous
+                          - sequence
+                          - version
+                          type: object
+                        rotate:
+                          description: rotate replaces the key that has authority
+                            over the identity.
+                          properties:
+                            algorithm:
+                              description: algorithm names the signature and digest
+                                algorithm of the event.
+                              maxLength: 63
+                              type: string
+                            members:
+                              description: members are the holders that serve the
+                                identity.
+                              items:
+                                description: HolderReference names an object that
+                                  holds an identity.
+                                properties:
+                                  cluster:
+                                    description: |-
+                                      cluster is the name of the logical cluster the holder lives in.
+                                      It is not a workspace path.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                  group:
+                                    description: group is the API group of the holder.
+                                    maxLength: 253
+                                    type: string
+                                  name:
+                                    description: name is the name of the holder.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  resource:
+                                    description: resource is the resource of the holder,
+                                      e.g. apiexports.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - cluster
+                                - name
+                                - resource
+                                type: object
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            nextKeyDigests:
+                              description: nextKeyDigests are the digests of the keys
+                                that may sign the next event.
+                              items:
+                                pattern: ^[a-f0-9]{64}$
+                                type: string
+                              maxItems: 4
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            previous:
+                              description: previous is the digest of the event before
+                                this one.
+                              pattern: ^[a-f0-9]{64}$
+                              type: string
+                            publicKey:
+                              description: publicKey is the revealed key that signs
+                                the event.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            seals:
+                              description: seals anchor events of other logs. Only
+                                the platform log carries seals.
+                              items:
+                                description: Seal anchors the digest of an event of
+                                  another log.
+                                properties:
+                                  digest:
+                                    description: digest is the digest of the sealed
+                                      event.
+                                    pattern: ^[a-f0-9]{64}$
+                                    type: string
+                                  identityHash:
+                                    description: identityHash is the identity the
+                                      sealed event belongs to.
+                                    pattern: ^[a-f0-9]{64}$
+                                    type: string
+                                  sequence:
+                                    description: |-
+                                      sequence is the position of the sealed recovery event.
+                                      It is zero for a certification.
+                                    format: int64
+                                    minimum: 0
+                                    type: integer
+                                  type:
+                                    description: type tells what the seal authorises.
+                                    enum:
+                                    - recovery
+                                    - certification
+                                    type: string
+                                required:
+                                - digest
+                                - identityHash
+                                - type
+                                type: object
+                              maxItems: 1024
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            sequence:
+                              description: sequence is the position of the event in
+                                the log.
+                              format: int64
+                              minimum: 1
+                              type: integer
+                            sharedMemberKey:
+                              description: |-
+                                sharedMemberKey is the public key a holder proves membership with
+                                when it is not named in members. An event without it revokes the key.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            version:
+                              description: version is the format version of the event.
+                              format: int32
+                              type: integer
+                          required:
+                          - algorithm
+                          - nextKeyDigests
+                          - previous
+                          - publicKey
+                          - sequence
+                          - version
+                          type: object
+                        signature:
+                          description: |-
+                            signature is the signature of the key the event reveals over the event.
+                            A recovery event has none.
+                          format: byte
+                          maxLength: 128
+                          type: string
+                      type: object
+                      x-kubernetes-validations:
+                      - message: exactly one of inception, rotate, recovery must be
+                          set
+                        rule: '(has(self.inception) ? 1 : 0) + (has(self.rotate) ?
+                          1 : 0) + (has(self.recovery) ? 1 : 0) == 1'
+                    maxItems: 128
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  revokeSharedSecret:
+                    description: |-
+                      revokeSharedSecret stops holders that only have a copy of the secret
+                      of a legacy identity from being members. It cannot be undone.
+                    type: boolean
                   secretRef:
                     description: secretRef is a reference to a secret that contains
                       the API identity in the 'key' file.
@@ -355,6 +1778,50 @@ spec:
                         type: string
                     type: object
                     x-kubernetes-map-type: atomic
+                  successor:
+                    description: successor hands the authority over the identity to
+                      another holder.
+                    properties:
+                      holder:
+                        description: holder is the holder that receives the authority.
+                        properties:
+                          cluster:
+                            description: |-
+                              cluster is the name of the logical cluster the holder lives in.
+                              It is not a workspace path.
+                            maxLength: 63
+                            minLength: 1
+                            type: string
+                          group:
+                            description: group is the API group of the holder.
+                            maxLength: 253
+                            type: string
+                          name:
+                            description: name is the name of the holder.
+                            maxLength: 253
+                            minLength: 1
+                            type: string
+                          resource:
+                            description: resource is the resource of the holder, e.g.
+                              apiexports.
+                            maxLength: 63
+                            minLength: 1
+                            type: string
+                        required:
+                        - cluster
+                        - name
+                        - resource
+                        type: object
+                      keyDigest:
+                        description: |-
+                          keyDigest is the digest of the successor key of that holder.
+                          It must be read from the workspace of the successor itself.
+                        pattern: ^[a-f0-9]{64}$
+                        type: string
+                    required:
+                    - holder
+                    - keyDigest
+                    type: object
                 type: object
               maximalPermissionPolicy:
                 description: |-
@@ -644,6 +2111,663 @@ spec:
                   - type
                   type: object
                 type: array
+              identity:
+                description: |-
+                  identity is the key event log of the identity. It is set with the
+                  KeyEventIdentities feature gate.
+                properties:
+                  fork:
+                    description: |-
+                      fork holds two competing events that follow the last event of log.
+                      An identity with a fork is invalid until a recovery.
+                    items:
+                      description: |-
+                        Event is one entry of the log of an identity. Exactly one of inception,
+                        rotate and recovery is set.
+                      properties:
+                        inception:
+                          description: inception starts the log.
+                          properties:
+                            algorithm:
+                              description: algorithm names the signature and digest
+                                algorithm of the event.
+                              maxLength: 63
+                              type: string
+                            members:
+                              description: members are the holders that serve the
+                                identity.
+                              items:
+                                description: HolderReference names an object that
+                                  holds an identity.
+                                properties:
+                                  cluster:
+                                    description: |-
+                                      cluster is the name of the logical cluster the holder lives in.
+                                      It is not a workspace path.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                  group:
+                                    description: group is the API group of the holder.
+                                    maxLength: 253
+                                    type: string
+                                  name:
+                                    description: name is the name of the holder.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  resource:
+                                    description: resource is the resource of the holder,
+                                      e.g. apiexports.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - cluster
+                                - name
+                                - resource
+                                type: object
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            nextKeyDigests:
+                              description: nextKeyDigests are the digests of the keys
+                                that may sign the next event.
+                              items:
+                                pattern: ^[a-f0-9]{64}$
+                                type: string
+                              maxItems: 4
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            publicKey:
+                              description: publicKey is the key that signs the event.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            sharedMemberKey:
+                              description: |-
+                                sharedMemberKey is the public key a holder proves membership with
+                                when it is not named in members.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            version:
+                              description: version is the format version of the event.
+                              format: int32
+                              type: integer
+                          required:
+                          - algorithm
+                          - nextKeyDigests
+                          - publicKey
+                          - version
+                          type: object
+                        recovery:
+                          description: |-
+                            recovery replaces the event at its position and everything after it.
+                            It is authorised by a seal in the platform log.
+                          properties:
+                            algorithm:
+                              description: algorithm names the signature and digest
+                                algorithm of the event.
+                              maxLength: 63
+                              type: string
+                            members:
+                              description: members are the holders that serve the
+                                identity.
+                              items:
+                                description: HolderReference names an object that
+                                  holds an identity.
+                                properties:
+                                  cluster:
+                                    description: |-
+                                      cluster is the name of the logical cluster the holder lives in.
+                                      It is not a workspace path.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                  group:
+                                    description: group is the API group of the holder.
+                                    maxLength: 253
+                                    type: string
+                                  name:
+                                    description: name is the name of the holder.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  resource:
+                                    description: resource is the resource of the holder,
+                                      e.g. apiexports.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - cluster
+                                - name
+                                - resource
+                                type: object
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            nextKeyDigests:
+                              description: nextKeyDigests are the digests of the keys
+                                that may sign the next event.
+                              items:
+                                pattern: ^[a-f0-9]{64}$
+                                type: string
+                              maxItems: 4
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            previous:
+                              description: previous is the digest of the event before
+                                this one.
+                              pattern: ^[a-f0-9]{64}$
+                              type: string
+                            sequence:
+                              description: sequence is the position of the event in
+                                the log.
+                              format: int64
+                              minimum: 1
+                              type: integer
+                            version:
+                              description: version is the format version of the event.
+                              format: int32
+                              type: integer
+                          required:
+                          - algorithm
+                          - nextKeyDigests
+                          - previous
+                          - sequence
+                          - version
+                          type: object
+                        rotate:
+                          description: rotate replaces the key that has authority
+                            over the identity.
+                          properties:
+                            algorithm:
+                              description: algorithm names the signature and digest
+                                algorithm of the event.
+                              maxLength: 63
+                              type: string
+                            members:
+                              description: members are the holders that serve the
+                                identity.
+                              items:
+                                description: HolderReference names an object that
+                                  holds an identity.
+                                properties:
+                                  cluster:
+                                    description: |-
+                                      cluster is the name of the logical cluster the holder lives in.
+                                      It is not a workspace path.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                  group:
+                                    description: group is the API group of the holder.
+                                    maxLength: 253
+                                    type: string
+                                  name:
+                                    description: name is the name of the holder.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  resource:
+                                    description: resource is the resource of the holder,
+                                      e.g. apiexports.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - cluster
+                                - name
+                                - resource
+                                type: object
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            nextKeyDigests:
+                              description: nextKeyDigests are the digests of the keys
+                                that may sign the next event.
+                              items:
+                                pattern: ^[a-f0-9]{64}$
+                                type: string
+                              maxItems: 4
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            previous:
+                              description: previous is the digest of the event before
+                                this one.
+                              pattern: ^[a-f0-9]{64}$
+                              type: string
+                            publicKey:
+                              description: publicKey is the revealed key that signs
+                                the event.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            seals:
+                              description: seals anchor events of other logs. Only
+                                the platform log carries seals.
+                              items:
+                                description: Seal anchors the digest of an event of
+                                  another log.
+                                properties:
+                                  digest:
+                                    description: digest is the digest of the sealed
+                                      event.
+                                    pattern: ^[a-f0-9]{64}$
+                                    type: string
+                                  identityHash:
+                                    description: identityHash is the identity the
+                                      sealed event belongs to.
+                                    pattern: ^[a-f0-9]{64}$
+                                    type: string
+                                  sequence:
+                                    description: |-
+                                      sequence is the position of the sealed recovery event.
+                                      It is zero for a certification.
+                                    format: int64
+                                    minimum: 0
+                                    type: integer
+                                  type:
+                                    description: type tells what the seal authorises.
+                                    enum:
+                                    - recovery
+                                    - certification
+                                    type: string
+                                required:
+                                - digest
+                                - identityHash
+                                - type
+                                type: object
+                              maxItems: 1024
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            sequence:
+                              description: sequence is the position of the event in
+                                the log.
+                              format: int64
+                              minimum: 1
+                              type: integer
+                            sharedMemberKey:
+                              description: |-
+                                sharedMemberKey is the public key a holder proves membership with
+                                when it is not named in members. An event without it revokes the key.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            version:
+                              description: version is the format version of the event.
+                              format: int32
+                              type: integer
+                          required:
+                          - algorithm
+                          - nextKeyDigests
+                          - previous
+                          - publicKey
+                          - sequence
+                          - version
+                          type: object
+                        signature:
+                          description: |-
+                            signature is the signature of the key the event reveals over the event.
+                            A recovery event has none.
+                          format: byte
+                          maxLength: 128
+                          type: string
+                      type: object
+                      x-kubernetes-validations:
+                      - message: exactly one of inception, rotate, recovery must be
+                          set
+                        rule: '(has(self.inception) ? 1 : 0) + (has(self.rotate) ?
+                          1 : 0) + (has(self.recovery) ? 1 : 0) == 1'
+                    maxItems: 2
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  log:
+                    description: |-
+                      log is the chain of events of the identity,
+                      merged from every holder of the identity.
+                    items:
+                      description: |-
+                        Event is one entry of the log of an identity. Exactly one of inception,
+                        rotate and recovery is set.
+                      properties:
+                        inception:
+                          description: inception starts the log.
+                          properties:
+                            algorithm:
+                              description: algorithm names the signature and digest
+                                algorithm of the event.
+                              maxLength: 63
+                              type: string
+                            members:
+                              description: members are the holders that serve the
+                                identity.
+                              items:
+                                description: HolderReference names an object that
+                                  holds an identity.
+                                properties:
+                                  cluster:
+                                    description: |-
+                                      cluster is the name of the logical cluster the holder lives in.
+                                      It is not a workspace path.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                  group:
+                                    description: group is the API group of the holder.
+                                    maxLength: 253
+                                    type: string
+                                  name:
+                                    description: name is the name of the holder.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  resource:
+                                    description: resource is the resource of the holder,
+                                      e.g. apiexports.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - cluster
+                                - name
+                                - resource
+                                type: object
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            nextKeyDigests:
+                              description: nextKeyDigests are the digests of the keys
+                                that may sign the next event.
+                              items:
+                                pattern: ^[a-f0-9]{64}$
+                                type: string
+                              maxItems: 4
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            publicKey:
+                              description: publicKey is the key that signs the event.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            sharedMemberKey:
+                              description: |-
+                                sharedMemberKey is the public key a holder proves membership with
+                                when it is not named in members.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            version:
+                              description: version is the format version of the event.
+                              format: int32
+                              type: integer
+                          required:
+                          - algorithm
+                          - nextKeyDigests
+                          - publicKey
+                          - version
+                          type: object
+                        recovery:
+                          description: |-
+                            recovery replaces the event at its position and everything after it.
+                            It is authorised by a seal in the platform log.
+                          properties:
+                            algorithm:
+                              description: algorithm names the signature and digest
+                                algorithm of the event.
+                              maxLength: 63
+                              type: string
+                            members:
+                              description: members are the holders that serve the
+                                identity.
+                              items:
+                                description: HolderReference names an object that
+                                  holds an identity.
+                                properties:
+                                  cluster:
+                                    description: |-
+                                      cluster is the name of the logical cluster the holder lives in.
+                                      It is not a workspace path.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                  group:
+                                    description: group is the API group of the holder.
+                                    maxLength: 253
+                                    type: string
+                                  name:
+                                    description: name is the name of the holder.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  resource:
+                                    description: resource is the resource of the holder,
+                                      e.g. apiexports.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - cluster
+                                - name
+                                - resource
+                                type: object
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            nextKeyDigests:
+                              description: nextKeyDigests are the digests of the keys
+                                that may sign the next event.
+                              items:
+                                pattern: ^[a-f0-9]{64}$
+                                type: string
+                              maxItems: 4
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            previous:
+                              description: previous is the digest of the event before
+                                this one.
+                              pattern: ^[a-f0-9]{64}$
+                              type: string
+                            sequence:
+                              description: sequence is the position of the event in
+                                the log.
+                              format: int64
+                              minimum: 1
+                              type: integer
+                            version:
+                              description: version is the format version of the event.
+                              format: int32
+                              type: integer
+                          required:
+                          - algorithm
+                          - nextKeyDigests
+                          - previous
+                          - sequence
+                          - version
+                          type: object
+                        rotate:
+                          description: rotate replaces the key that has authority
+                            over the identity.
+                          properties:
+                            algorithm:
+                              description: algorithm names the signature and digest
+                                algorithm of the event.
+                              maxLength: 63
+                              type: string
+                            members:
+                              description: members are the holders that serve the
+                                identity.
+                              items:
+                                description: HolderReference names an object that
+                                  holds an identity.
+                                properties:
+                                  cluster:
+                                    description: |-
+                                      cluster is the name of the logical cluster the holder lives in.
+                                      It is not a workspace path.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                  group:
+                                    description: group is the API group of the holder.
+                                    maxLength: 253
+                                    type: string
+                                  name:
+                                    description: name is the name of the holder.
+                                    maxLength: 253
+                                    minLength: 1
+                                    type: string
+                                  resource:
+                                    description: resource is the resource of the holder,
+                                      e.g. apiexports.
+                                    maxLength: 63
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - cluster
+                                - name
+                                - resource
+                                type: object
+                              maxItems: 16
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            nextKeyDigests:
+                              description: nextKeyDigests are the digests of the keys
+                                that may sign the next event.
+                              items:
+                                pattern: ^[a-f0-9]{64}$
+                                type: string
+                              maxItems: 4
+                              minItems: 1
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            previous:
+                              description: previous is the digest of the event before
+                                this one.
+                              pattern: ^[a-f0-9]{64}$
+                              type: string
+                            publicKey:
+                              description: publicKey is the revealed key that signs
+                                the event.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            seals:
+                              description: seals anchor events of other logs. Only
+                                the platform log carries seals.
+                              items:
+                                description: Seal anchors the digest of an event of
+                                  another log.
+                                properties:
+                                  digest:
+                                    description: digest is the digest of the sealed
+                                      event.
+                                    pattern: ^[a-f0-9]{64}$
+                                    type: string
+                                  identityHash:
+                                    description: identityHash is the identity the
+                                      sealed event belongs to.
+                                    pattern: ^[a-f0-9]{64}$
+                                    type: string
+                                  sequence:
+                                    description: |-
+                                      sequence is the position of the sealed recovery event.
+                                      It is zero for a certification.
+                                    format: int64
+                                    minimum: 0
+                                    type: integer
+                                  type:
+                                    description: type tells what the seal authorises.
+                                    enum:
+                                    - recovery
+                                    - certification
+                                    type: string
+                                required:
+                                - digest
+                                - identityHash
+                                - type
+                                type: object
+                              maxItems: 1024
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            sequence:
+                              description: sequence is the position of the event in
+                                the log.
+                              format: int64
+                              minimum: 1
+                              type: integer
+                            sharedMemberKey:
+                              description: |-
+                                sharedMemberKey is the public key a holder proves membership with
+                                when it is not named in members. An event without it revokes the key.
+                              format: byte
+                              maxLength: 128
+                              type: string
+                            version:
+                              description: version is the format version of the event.
+                              format: int32
+                              type: integer
+                          required:
+                          - algorithm
+                          - nextKeyDigests
+                          - previous
+                          - publicKey
+                          - sequence
+                          - version
+                          type: object
+                        signature:
+                          description: |-
+                            signature is the signature of the key the event reveals over the event.
+                            A recovery event has none.
+                          format: byte
+                          maxLength: 128
+                          type: string
+                      type: object
+                      x-kubernetes-validations:
+                      - message: exactly one of inception, rotate, recovery must be
+                          set
+                        rule: '(has(self.inception) ? 1 : 0) + (has(self.rotate) ?
+                          1 : 0) + (has(self.recovery) ? 1 : 0) == 1'
+                    maxItems: 128
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  logStatus:
+                    description: logStatus tells how the hash of the identity is tied
+                      to its log.
+                    enum:
+                    - Native
+                    - Certified
+                    - Unverified
+                    type: string
+                  sharedMemberProof:
+                    description: |-
+                      sharedMemberProof shows that the holder has the shared member key
+                      of a legacy identity.
+                    properties:
+                      signature:
+                        description: |-
+                          signature is the signature of the shared member key
+                          over the identity hash and the reference of the holder.
+                        format: byte
+                        maxLength: 128
+                        type: string
+                    required:
+                    - signature
+                    type: object
+                  successorKeyDigest:
+                    description: |-
+                      successorKeyDigest is the digest of a key of the holder that no event
+                      committed to yet. A handover or a recovery commits to it.
+                    pattern: ^[a-f0-9]{64}$
+                    type: string
+                type: object
               identityHash:
                 description: |-
                   identityHash is the hash of the API identity key of this APIExport. This value

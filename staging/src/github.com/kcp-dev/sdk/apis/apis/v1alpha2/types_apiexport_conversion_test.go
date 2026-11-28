@@ -27,6 +27,7 @@ import (
 	"k8s.io/utils/ptr"
 
 	apisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 )
 
 func TestConvertV1Alpha2APIExports(t *testing.T) {
@@ -146,6 +147,78 @@ func TestConvertV1Alpha2APIExports(t *testing.T) {
 				}},
 			},
 		},
+		{
+			Spec: APIExportSpec{
+				Identity: &Identity{
+					SecretRef: &corev1.SecretReference{
+						Namespace: "kcp-system",
+						Name:      "identity",
+					},
+					HolderSpec: identityv1alpha1.HolderSpec{
+						Hash: "7a1dd6999f417957321ee0239c54756426cbd183c1b006f9de3c4a75e8422dd7",
+						Members: []identityv1alpha1.HolderReference{{
+							Group:    "apis.kcp.io",
+							Resource: "apiexports",
+							Cluster:  "abc123",
+							Name:     "other",
+						}},
+						Successor: &identityv1alpha1.Successor{
+							Holder: identityv1alpha1.HolderReference{
+								Group:    "apis.kcp.io",
+								Resource: "apiexports",
+								Cluster:  "abc123",
+								Name:     "other",
+							},
+							KeyDigest: "34f0dfb4a7276a175c6842c59ee1e3f23c33a02589c380d2a4fe21a94c20943b",
+						},
+						RevokeSharedSecret: true,
+						Recovery: []identityv1alpha1.Event{{
+							Recovery: &identityv1alpha1.RecoveryEvent{
+								Version:        1,
+								Algorithm:      "ed25519-sha256",
+								Sequence:       2,
+								Previous:       "3244b704e74ad3730d90507f465229ed9f674ace63e14f45d2e657ee6266fc7c",
+								NextKeyDigests: []string{"34f0dfb4a7276a175c6842c59ee1e3f23c33a02589c380d2a4fe21a94c20943b"},
+							},
+						}},
+					},
+				},
+			},
+			Status: APIExportStatus{
+				IdentityHash: "7a1dd6999f417957321ee0239c54756426cbd183c1b006f9de3c4a75e8422dd7",
+				Identity: &identityv1alpha1.HolderStatus{
+					Log: []identityv1alpha1.Event{{
+						Inception: &identityv1alpha1.InceptionEvent{
+							Version:         1,
+							Algorithm:       "ed25519-sha256",
+							PublicKey:       []byte{1, 2, 3},
+							NextKeyDigests:  []string{"34f0dfb4a7276a175c6842c59ee1e3f23c33a02589c380d2a4fe21a94c20943b"},
+							SharedMemberKey: []byte{4, 5, 6},
+						},
+						Signature: []byte{7, 8, 9},
+					}},
+					Fork: []identityv1alpha1.Event{{
+						Rotate: &identityv1alpha1.RotateEvent{
+							Version:        1,
+							Algorithm:      "ed25519-sha256",
+							Sequence:       1,
+							Previous:       "7a1dd6999f417957321ee0239c54756426cbd183c1b006f9de3c4a75e8422dd7",
+							PublicKey:      []byte{1, 2, 3},
+							NextKeyDigests: []string{"34f0dfb4a7276a175c6842c59ee1e3f23c33a02589c380d2a4fe21a94c20943b"},
+							Seals: []identityv1alpha1.Seal{{
+								Type:         identityv1alpha1.SealCertification,
+								IdentityHash: "7a1dd6999f417957321ee0239c54756426cbd183c1b006f9de3c4a75e8422dd7",
+								Digest:       "3244b704e74ad3730d90507f465229ed9f674ace63e14f45d2e657ee6266fc7c",
+							}},
+						},
+						Signature: []byte{7, 8, 9},
+					}},
+					SharedMemberProof:  &identityv1alpha1.SharedMemberProof{Signature: []byte{1}},
+					SuccessorKeyDigest: "34f0dfb4a7276a175c6842c59ee1e3f23c33a02589c380d2a4fe21a94c20943b",
+					LogStatus:          identityv1alpha1.LogStatusUnverified,
+				},
+			},
+		},
 	}
 
 	scheme := runtime.NewScheme()
@@ -210,6 +283,78 @@ func TestConvertV1Alpha1APIExports(t *testing.T) {
 					},
 					All: true,
 				}},
+			},
+		},
+		{
+			Spec: apisv1alpha1.APIExportSpec{
+				Identity: &apisv1alpha1.Identity{
+					SecretRef: &corev1.SecretReference{
+						Namespace: "kcp-system",
+						Name:      "identity",
+					},
+					HolderSpec: identityv1alpha1.HolderSpec{
+						Hash: "7a1dd6999f417957321ee0239c54756426cbd183c1b006f9de3c4a75e8422dd7",
+						Members: []identityv1alpha1.HolderReference{{
+							Group:    "apis.kcp.io",
+							Resource: "apiexports",
+							Cluster:  "abc123",
+							Name:     "other",
+						}},
+						Successor: &identityv1alpha1.Successor{
+							Holder: identityv1alpha1.HolderReference{
+								Group:    "apis.kcp.io",
+								Resource: "apiexports",
+								Cluster:  "abc123",
+								Name:     "other",
+							},
+							KeyDigest: "34f0dfb4a7276a175c6842c59ee1e3f23c33a02589c380d2a4fe21a94c20943b",
+						},
+						RevokeSharedSecret: true,
+						Recovery: []identityv1alpha1.Event{{
+							Recovery: &identityv1alpha1.RecoveryEvent{
+								Version:        1,
+								Algorithm:      "ed25519-sha256",
+								Sequence:       2,
+								Previous:       "3244b704e74ad3730d90507f465229ed9f674ace63e14f45d2e657ee6266fc7c",
+								NextKeyDigests: []string{"34f0dfb4a7276a175c6842c59ee1e3f23c33a02589c380d2a4fe21a94c20943b"},
+							},
+						}},
+					},
+				},
+			},
+			Status: apisv1alpha1.APIExportStatus{
+				IdentityHash: "7a1dd6999f417957321ee0239c54756426cbd183c1b006f9de3c4a75e8422dd7",
+				Identity: &identityv1alpha1.HolderStatus{
+					Log: []identityv1alpha1.Event{{
+						Inception: &identityv1alpha1.InceptionEvent{
+							Version:         1,
+							Algorithm:       "ed25519-sha256",
+							PublicKey:       []byte{1, 2, 3},
+							NextKeyDigests:  []string{"34f0dfb4a7276a175c6842c59ee1e3f23c33a02589c380d2a4fe21a94c20943b"},
+							SharedMemberKey: []byte{4, 5, 6},
+						},
+						Signature: []byte{7, 8, 9},
+					}},
+					Fork: []identityv1alpha1.Event{{
+						Rotate: &identityv1alpha1.RotateEvent{
+							Version:        1,
+							Algorithm:      "ed25519-sha256",
+							Sequence:       1,
+							Previous:       "7a1dd6999f417957321ee0239c54756426cbd183c1b006f9de3c4a75e8422dd7",
+							PublicKey:      []byte{1, 2, 3},
+							NextKeyDigests: []string{"34f0dfb4a7276a175c6842c59ee1e3f23c33a02589c380d2a4fe21a94c20943b"},
+							Seals: []identityv1alpha1.Seal{{
+								Type:         identityv1alpha1.SealCertification,
+								IdentityHash: "7a1dd6999f417957321ee0239c54756426cbd183c1b006f9de3c4a75e8422dd7",
+								Digest:       "3244b704e74ad3730d90507f465229ed9f674ace63e14f45d2e657ee6266fc7c",
+							}},
+						},
+						Signature: []byte{7, 8, 9},
+					}},
+					SharedMemberProof:  &identityv1alpha1.SharedMemberProof{Signature: []byte{1}},
+					SuccessorKeyDigest: "34f0dfb4a7276a175c6842c59ee1e3f23c33a02589c380d2a4fe21a94c20943b",
+					LogStatus:          identityv1alpha1.LogStatusUnverified,
+				},
 			},
 		},
 	}

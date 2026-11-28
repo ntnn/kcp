@@ -21,6 +21,7 @@ package v1alpha1
 import (
 	cachev1alpha1 "github.com/kcp-dev/sdk/apis/cache/v1alpha1"
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
+	identityv1alpha1 "github.com/kcp-dev/sdk/client/applyconfiguration/identity/v1alpha1"
 )
 
 // ClusterCachedResourceStatusApplyConfiguration represents a declarative configuration of the ClusterCachedResourceStatus type for use
@@ -30,6 +31,9 @@ import (
 type ClusterCachedResourceStatusApplyConfiguration struct {
 	// IdentityHash is a hash of the identity configuration
 	IdentityHash *string `json:"identityHash,omitempty"`
+	// identity is the key event log of the identity. It is set with the
+	// KeyEventIdentities feature gate.
+	Identity *identityv1alpha1.HolderStatusApplyConfiguration `json:"identity,omitempty"`
 	// ResourceCount is the number of resources that match the label selector
 	ResourceCounts *ResourceCountApplyConfiguration `json:"resourceCounts,omitempty"`
 	// Phase of the workspace (Initializing, Ready, Unavailable).
@@ -49,6 +53,14 @@ func ClusterCachedResourceStatus() *ClusterCachedResourceStatusApplyConfiguratio
 // If called multiple times, the IdentityHash field is set to the value of the last call.
 func (b *ClusterCachedResourceStatusApplyConfiguration) WithIdentityHash(value string) *ClusterCachedResourceStatusApplyConfiguration {
 	b.IdentityHash = &value
+	return b
+}
+
+// WithIdentity sets the Identity field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Identity field is set to the value of the last call.
+func (b *ClusterCachedResourceStatusApplyConfiguration) WithIdentity(value *identityv1alpha1.HolderStatusApplyConfiguration) *ClusterCachedResourceStatusApplyConfiguration {
+	b.Identity = value
 	return b
 }
 
