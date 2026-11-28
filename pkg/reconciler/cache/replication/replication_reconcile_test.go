@@ -146,6 +146,41 @@ func TestReconcile(t *testing.T) {
 			key:            "root|zoo/dumbo",
 			expectedUpdate: WithChange(WithResourceVersion(elephant.DeepCopy(), "7"), []string{"status", "weight"}, "42.5"),
 		},
+		{
+			// An object that is being deleted but held by a finalizer still changes. A finalizer
+			// that waits for another shard to see such a change would never be released if the
+			// change stayed on this shard.
+			name: "case 3: update, status changed while a finalizer holds the deletion",
+			getLocalCopy: func(cluster logicalcluster.Name, namespace, name string) (*unstructured.Unstructured, error) {
+				held := WithFinalizer(WithDeletionTimestamp(elephant.DeepCopy(), time.Now()), "example.com/held")
+				return WithChange(held, []string{"status", "weight"}, "42.5"), nil
+			},
+			getGlobalCopy: func(cluster logicalcluster.Name, namespace, name string) (*unstructured.Unstructured, error) {
+				return WithResourceVersion(elephant.DeepCopy(), "7"), nil
+			},
+			key:            "root|zoo/dumbo",
+			expectedUpdate: WithFinalizer(WithChange(WithResourceVersion(elephant.DeepCopy(), "7"), []string{"status", "weight"}, "42.5"), "example.com/held"),
+		},
+		{
+			name: "an object that is held by a finalizer and was never replicated is not created",
+			getLocalCopy: func(cluster logicalcluster.Name, namespace, name string) (*unstructured.Unstructured, error) {
+				return WithFinalizer(WithDeletionTimestamp(elephant.DeepCopy(), time.Now()), "example.com/held"), nil
+			},
+			getGlobalCopy: getCopyNotFoundFunc,
+			key:           "root|zoo/dumbo",
+		},
+		{
+			name: "an object that is held by a finalizer is not deleted from the cache",
+			getLocalCopy: func(cluster logicalcluster.Name, namespace, name string) (*unstructured.Unstructured, error) {
+				return WithFinalizer(WithDeletionTimestamp(elephant.DeepCopy(), time.Now()), "example.com/held"), nil
+			},
+			getGlobalCopy: func(cluster logicalcluster.Name, namespace, name string) (*unstructured.Unstructured, error) {
+				return WithFinalizer(WithResourceVersion(elephant.DeepCopy(), "7"), "example.com/held"), nil
+			},
+			key: "root|zoo/dumbo",
+			// The copy is kept and written without the deletion timestamp, which an update cannot set.
+			expectedUpdate: WithFinalizer(WithResourceVersion(elephant.DeepCopy(), "7"), "example.com/held"),
+		},
 	}
 	for _, scenario := range scenarios {
 		t.Run(scenario.name, func(tt *testing.T) {
@@ -206,6 +241,11 @@ func TestReconcile(t *testing.T) {
 			}
 		})
 	}
+}
+
+func WithFinalizer(u *unstructured.Unstructured, finalizer string) *unstructured.Unstructured {
+	u.SetFinalizers(append(u.GetFinalizers(), finalizer))
+	return u
 }
 
 func WithResourceVersion(u *unstructured.Unstructured, rv string) *unstructured.Unstructured {

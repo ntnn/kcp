@@ -163,14 +163,12 @@ func (r *reconciler) reconcile(ctx context.Context, key string) error {
 	}
 	globalExists := !apierrors.IsNotFound(err)
 
-	// local is gone or being deleted. Delete in cache.
-	if !localExists || !localCopy.GetDeletionTimestamp().IsZero() {
-		if !globalExists {
-			return nil
-		}
+	// A local object that is being deleted but held by finalizers still exists.
+	terminating := localExists && !localCopy.GetDeletionTimestamp().IsZero()
 
-		if localExists && len(localCopy.GetFinalizers()) > 0 {
-			// But do respect finalizers. We'll try to delete it on the next iteration.
+	// local is gone or being deleted. Delete in cache.
+	if !localExists || (terminating && len(localCopy.GetFinalizers()) == 0) {
+		if !globalExists {
 			return nil
 		}
 
@@ -180,6 +178,18 @@ func (r *reconciler) reconcile(ctx context.Context, key string) error {
 			return err
 		}
 		return nil
+	}
+
+	if terminating {
+		if !globalExists {
+			// Respect the finalizers, but do not start replicating an object that is going away.
+			return nil
+		}
+		// What a held object changes is still replicated: a finalizer may wait for
+		// another shard to see exactly that change. The cache copy is not being
+		// deleted, and an update cannot write deletion metadata.
+		localCopy.SetDeletionTimestamp(nil)
+		localCopy.SetDeletionGracePeriodSeconds(nil)
 	}
 
 	// local exists, global doesn't. Create in cache.
@@ -210,7 +220,7 @@ func (r *reconciler) reconcile(ctx context.Context, key string) error {
 	// workspace: they flow cache -> local. Apply them to the local
 	// (authoritative) object first; the update retriggers reconciliation and
 	// the regular local -> cache sync below then sees converged values.
-	if len(r.cacheOwnedFields) > 0 && localCopy.GetDeletionTimestamp().IsZero() {
+	if len(r.cacheOwnedFields) > 0 && !terminating {
 		changed, err := syncCacheOwnedFields(globalCopy, localCopy, r.cacheOwnedFields)
 		if err != nil {
 			return err
