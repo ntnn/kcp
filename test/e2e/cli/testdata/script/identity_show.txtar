@@ -1,0 +1,43 @@
+# show the signed identity of an APIExport
+
+exec kubectl-create-workspace provider
+stdout 'is ready to use'
+exec kubectl-kcp workspace use provider
+
+exec kubectl apply -f apiexport.yaml
+stdout 'apiexport.apis.kcp.io/widgets created'
+exec kubectl wait --for=condition=IdentityValid apiexport/widgets --timeout=60s
+stdout 'condition met'
+
+# the state is verified by the command from the signatures the APIExport publishes
+eventually kubectl-kcp identity show apiexport widgets
+stdout 'Holder: +apiexports.apis.kcp.io/[a-z0-9]+/widgets'
+stdout 'Reported by kcp: +IdentityValid=True'
+stdout 'Verified: +yes'
+stdout 'the identity hash is its digest'
+stdout 'State: +valid'
+stdout 'member, it proves that it has the master key'
+
+# a kind that holds no identity is refused
+! exec kubectl-kcp identity show apibinding widgets
+stderr 'does not hold an API identity'
+
+# a key pair is generated once and never overwritten
+exec kubectl-kcp identity keygen --out master.pem --public-out master.pub.pem
+stdout 'Public key: +[A-Za-z0-9+/]+=$'
+stdout 'Identity hash: +[0-9a-f]+$'
+grep 'BEGIN PRIVATE KEY' master.pem
+grep 'BEGIN PUBLIC KEY' master.pub.pem
+! exec kubectl-kcp identity keygen --out master.pem
+stderr 'file exists'
+
+# a key that is not the master key of the identity signs nothing
+! exec kubectl-kcp identity sign apiexport widgets --key master.pem
+stderr 'not the current master key'
+
+-- apiexport.yaml --
+apiVersion: apis.kcp.io/v1alpha2
+kind: APIExport
+metadata:
+  name: widgets
+spec: {}

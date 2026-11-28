@@ -17,7 +17,6 @@ limitations under the License.
 package identity
 
 import (
-	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -39,21 +38,6 @@ import (
 
 	"github.com/kcp-dev/kcp/test/e2e/framework"
 )
-
-// successorPatch returns a merge patch that names a successor on an APIExport.
-func successorPatch(t *testing.T, successor identityv1alpha1.Successor) string {
-	t.Helper()
-
-	patch, err := json.Marshal(map[string]any{
-		"spec": map[string]any{
-			"identity": map[string]any{
-				"successor": successor,
-			},
-		},
-	})
-	require.NoError(t, err)
-	return string(patch)
-}
 
 // F6, F7: an identity is handed from one APIExport to another on another shard.
 // The hash stays the same, the old export can be deleted and the new one keeps serving.
@@ -102,11 +86,15 @@ func TestHandover(t *testing.T) {
 	require.Contains(t, secret.Data, identity.SecretKeyNextMaster)
 	require.NotContains(t, secret.Data, identity.SecretKeyMaster, "the key of the new holder is no master key before the transition")
 
-	t.Log("The old holder names the new one as successor, with the offer read in the workspace of the new holder")
-	c.patchExport(t, oldPath, group, successorPatch(t, identityv1alpha1.Successor{
+	t.Log("The old holder names the new one as successor with the CLI, which reads the offer in the workspace of the new holder")
+	newCLI(t, server).mustRun(oldPath, "successor", "apiexport", group, "--successor", newPath.String()+":"+group)
+	named := c.eventuallyExport(t, oldPath, group, func(export *apisv1alpha2.APIExport) (bool, string) {
+		return export.Spec.Identity != nil && export.Spec.Identity.Successor != nil, "no successor in spec.identity"
+	})
+	require.Equal(t, identityv1alpha1.Successor{
 		Reference: exportReference(logicalcluster.Name(newCluster), group),
 		KeyOffer:  offer,
-	}))
+	}, *named.Spec.Identity.Successor)
 
 	t.Log("The new holder has the master key")
 	taken := c.eventuallyExport(t, newPath, group, func(export *apisv1alpha2.APIExport) (bool, string) {

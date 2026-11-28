@@ -205,14 +205,13 @@ func TestCertification(t *testing.T) {
 	c.eventuallyBinding(t, consumerPath, group, notServed)
 
 	// F15
-	t.Log("A platform key certifies the anchor: the identity is valid and verified on both shards")
-	c.patchExport(t, ownerPath, group, identityPatch(t, map[string]any{
-		"certification": platform.certification(identityHash, anchor),
-	}))
+	t.Log("The instance admin certifies the anchor with the CLI: the identity is valid and verified on both shards")
+	newCLI(t, server).mustRun(ownerPath, "certify", "apiexport", group, "--platform-key", writePrivateKey(t, platform.key))
 	for _, path := range holderPaths {
 		certified := c.eventuallyExport(t, path, group, anchorVerified(true))
 		assert.Equal(t, identityHash, certified.Status.IdentityHash)
 		require.NotNil(t, certified.Status.Identity.Certification, "every holder stores the certification")
+		assert.Equal(t, []byte(anchor), certified.Status.Identity.Certification.Anchor, "the CLI derives the anchor from the secret")
 	}
 	c.eventuallyBinding(t, consumerPath, group, bound)
 	requireSheriff(t, cfg, consumerPath, group, "before-the-ghost")

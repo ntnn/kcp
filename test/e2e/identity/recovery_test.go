@@ -18,6 +18,7 @@ package identity
 
 import (
 	"crypto/ed25519"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -251,11 +252,14 @@ func TestRecovery(t *testing.T) {
 	c.eventuallyBinding(t, consumerPath, group, notServed)
 
 	// F12
-	t.Log("A recovery signed by a platform key starts the identity again below a new master key")
+	t.Log("The instance admin signs a recovery with the CLI: the identity starts again below a new master key")
 	recovered := newOutsideKey(t)
-	c.patchExport(t, ownerPath, group, identityPatch(t, map[string]any{
-		"recovery": platform.recovery(outside.hash, 1, identity.PublicKey(recovered.key), owner, second),
-	}))
+	newCLI(t, server.running).mustRun(ownerPath, "recover", "apiexport", group,
+		"--platform-key", writePrivateKey(t, platform.key),
+		"--master-key", base64.StdEncoding.EncodeToString(identity.PublicKey(recovered.key)),
+		"--member", owner.Cluster+"/"+group,
+		"--member", second.Cluster+"/"+group,
+	)
 	for _, path := range []logicalcluster.Path{ownerPath, secondPath} {
 		restored := c.eventuallyExport(t, path, group, recoveredAt(1))
 		assert.Equal(t, outside.hash, restored.Status.IdentityHash, "a recovery does not change the identity hash")
