@@ -114,7 +114,25 @@ func TestPin(t *testing.T) {
 		_, err := c.kcp.Cluster(s.second).ApisV1alpha2().APIExports().Get(t.Context(), "cowboys", metav1.GetOptions{})
 		return apierrors.IsNotFound(err)
 	}, wait.ForeverTestTimeout, pollInterval)
-	rollBack(rootAdmin, firstCluster)
+	// The replica of the deleted holder lingers in the cache for a moment and still
+	// carries the longer log, which the first holder would take back in: roll back
+	// until the shorter log stays.
+	require.Eventually(t, func() bool {
+		export, err := c.kcp.Cluster(s.first).ApisV1alpha2().APIExports().Get(t.Context(), "cowboys", metav1.GetOptions{})
+		if err != nil {
+			return false
+		}
+		if len(logOf(export).Events) != 1 {
+			rollBack(rootAdmin, firstCluster)
+			return false
+		}
+		binding, err := c.kcp.Cluster(s.consumers[0]).ApisV1alpha2().APIBindings().Get(t.Context(), "cowboys", metav1.GetOptions{})
+		if err != nil {
+			return false
+		}
+		refused, _ := pinRefused(binding)
+		return refused
+	}, wait.ForeverTestTimeout, 10*pollInterval, "the pinned binding refuses the shorter log")
 
 	refused := c.binding(t, s.consumers[0], "cowboys", pinRefused)
 	require.NotEmpty(t, refused.Status.BoundResources)
