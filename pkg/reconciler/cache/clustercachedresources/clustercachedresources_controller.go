@@ -49,12 +49,14 @@ import (
 	"github.com/kcp-dev/sdk/identity"
 
 	kcpfeatures "github.com/kcp-dev/kcp/pkg/features"
+	"github.com/kcp-dev/kcp/pkg/identity/holder"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/informer"
 	"github.com/kcp-dev/kcp/pkg/logging"
 	replicationcontroller "github.com/kcp-dev/kcp/pkg/reconciler/cache/clustercachedresources/replication"
 	"github.com/kcp-dev/kcp/pkg/reconciler/committer"
 	"github.com/kcp-dev/kcp/pkg/reconciler/dynamicrestmapper"
+	"github.com/kcp-dev/kcp/pkg/tombstone"
 )
 
 // This Controller starts 1 published resource controller per shard.
@@ -173,6 +175,23 @@ func NewController(
 		UpdateFunc: func(_, obj interface{}) { c.enqueue(obj) },
 		DeleteFunc: func(obj interface{}) { c.enqueue(obj) },
 	})
+
+	if c.identityReconciler != nil {
+		_, _ = clusterCachedResourceInformer.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
+			AddFunc: func(obj any) {
+				holder.ObserveMetrics(shardName, nil, holder.ForClusterCachedResource(obj.(*cachev1alpha1.ClusterCachedResource)))
+			},
+			UpdateFunc: func(oldObj, obj any) {
+				holder.ObserveMetrics(shardName,
+					holder.ForClusterCachedResource(oldObj.(*cachev1alpha1.ClusterCachedResource)),
+					holder.ForClusterCachedResource(obj.(*cachev1alpha1.ClusterCachedResource)),
+				)
+			},
+			DeleteFunc: func(obj any) {
+				holder.ObserveMetrics(shardName, holder.ForClusterCachedResource(tombstone.Obj[*cachev1alpha1.ClusterCachedResource](obj)), nil)
+			},
+		})
+	}
 
 	return c, nil
 }

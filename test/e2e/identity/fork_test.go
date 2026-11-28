@@ -20,6 +20,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -28,6 +29,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
 
+	kcpkubernetesclientset "github.com/kcp-dev/client-go/kubernetes"
 	"github.com/kcp-dev/logicalcluster/v3"
 	adminv1alpha1 "github.com/kcp-dev/sdk/apis/admin/v1alpha1"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
@@ -37,6 +39,7 @@ import (
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
 	"github.com/kcp-dev/sdk/identity"
 	kcptesting "github.com/kcp-dev/sdk/testing"
+	kcptestinghelpers "github.com/kcp-dev/sdk/testing/helpers"
 
 	"github.com/kcp-dev/kcp/test/e2e/framework"
 )
@@ -213,6 +216,23 @@ func TestFork(t *testing.T) {
 		}
 		return valid.Reason == identityv1alpha1.ForkedReason, fmt.Sprintf("Valid has reason %q", valid.Reason)
 	})
+
+	t.Log("The shard counts the forked holder")
+	series := `kcp_identity_holder_invalid{reason="` + identityv1alpha1.ForkedReason + `",resource="apiexports"`
+	shardClient, err := kcpkubernetesclientset.NewForConfig(c.shardAdmin(t, s.secondWS).cfg)
+	require.NoError(t, err)
+	kcptestinghelpers.Eventually(t, func() (bool, string) {
+		metrics, err := shardClient.RESTClient().Get().AbsPath("/metrics").DoRaw(t.Context())
+		if err != nil {
+			return false, err.Error()
+		}
+		for line := range strings.SplitSeq(string(metrics), "\n") {
+			if value, found := strings.CutPrefix(line, series); found {
+				return !strings.HasSuffix(value, " 0"), line
+			}
+		}
+		return false, "no series " + series
+	}, wait.ForeverTestTimeout, pollInterval)
 
 	t.Log("A forked identity takes no rotation")
 	c.requestRotation(t, s.first, "cowboys")

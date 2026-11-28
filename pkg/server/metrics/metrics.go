@@ -109,6 +109,62 @@ var (
 		},
 		[]string{"shard", "cluster"},
 	)
+
+	identityEventsTotal = metrics.NewCounterVec(
+		&metrics.CounterOpts{
+			Name:           "kcp_identity_events_total",
+			Help:           "Number of key events the holders of identities on this shard took into their status.",
+			StabilityLevel: metrics.ALPHA,
+		},
+		[]string{"shard", "resource"},
+	)
+
+	identityRecoveriesTotal = metrics.NewCounterVec(
+		&metrics.CounterOpts{
+			Name:           "kcp_identity_recoveries_total",
+			Help:           "Number of recovery events the holders of identities on this shard took into their status.",
+			StabilityLevel: metrics.ALPHA,
+		},
+		[]string{"shard", "resource"},
+	)
+
+	identityHolderInvalid = metrics.NewGaugeVec(
+		&metrics.GaugeOpts{
+			Name:           "kcp_identity_holder_invalid",
+			Help:           "Number of holders on this shard that do not serve their identity, by the reason of their identity condition.",
+			StabilityLevel: metrics.ALPHA,
+		},
+		[]string{"shard", "resource", "reason"},
+	)
+
+	identityHolderUnverified = metrics.NewGaugeVec(
+		&metrics.GaugeOpts{
+			Name:           "kcp_identity_holder_unverified",
+			Help:           "Number of holders on this shard whose identity hash is not tied to its log: legacy identities that are not certified.",
+			StabilityLevel: metrics.ALPHA,
+		},
+		[]string{"shard", "resource"},
+	)
+
+	// identityLogEvents and identityLogEventLimit are only published for holders
+	// at or above 90% of the limit to keep the label cardinality bounded.
+	identityLogEvents = metrics.NewGaugeVec(
+		&metrics.GaugeOpts{
+			Name:           "kcp_identity_log_events",
+			Help:           "Number of events in the log of an identity as a holder stores it. Only published for logs at or above 90% of the limit.",
+			StabilityLevel: metrics.ALPHA,
+		},
+		[]string{"shard", "identity", "resource", "cluster", "name"},
+	)
+
+	identityLogEventLimit = metrics.NewGaugeVec(
+		&metrics.GaugeOpts{
+			Name:           "kcp_identity_log_event_limit",
+			Help:           "Number of events the log of an identity may hold. Only published for logs at or above 90% of the limit.",
+			StabilityLevel: metrics.ALPHA,
+		},
+		[]string{"shard", "identity", "resource", "cluster", "name"},
+	)
 )
 
 func init() {
@@ -121,6 +177,51 @@ func init() {
 	legacyregistry.MustRegister(apiExportReadyDurationMs)
 	legacyregistry.MustRegister(logicalClusterObjectCount)
 	legacyregistry.MustRegister(logicalClusterObjectLimit)
+	legacyregistry.MustRegister(identityEventsTotal)
+	legacyregistry.MustRegister(identityRecoveriesTotal)
+	legacyregistry.MustRegister(identityHolderInvalid)
+	legacyregistry.MustRegister(identityHolderUnverified)
+	legacyregistry.MustRegister(identityLogEvents)
+	legacyregistry.MustRegister(identityLogEventLimit)
+}
+
+// AddIdentityEvents counts key events and the recovery events among them
+// that holders of the resource took into their status.
+func AddIdentityEvents(shardName, resource string, events, recoveries int) {
+	identityEventsTotal.WithLabelValues(shardName, resource).Add(float64(events))
+	identityRecoveriesTotal.WithLabelValues(shardName, resource).Add(float64(recoveries))
+}
+
+// IncrementIdentityHolderInvalid increments the gauge of holders that do not serve their identity for the reason.
+func IncrementIdentityHolderInvalid(shardName, resource, reason string) {
+	identityHolderInvalid.WithLabelValues(shardName, resource, reason).Inc()
+}
+
+// DecrementIdentityHolderInvalid decrements the gauge of holders that do not serve their identity for the reason.
+func DecrementIdentityHolderInvalid(shardName, resource, reason string) {
+	identityHolderInvalid.WithLabelValues(shardName, resource, reason).Dec()
+}
+
+// IncrementIdentityHolderUnverified increments the gauge of holders with an unverified log.
+func IncrementIdentityHolderUnverified(shardName, resource string) {
+	identityHolderUnverified.WithLabelValues(shardName, resource).Inc()
+}
+
+// DecrementIdentityHolderUnverified decrements the gauge of holders with an unverified log.
+func DecrementIdentityHolderUnverified(shardName, resource string) {
+	identityHolderUnverified.WithLabelValues(shardName, resource).Dec()
+}
+
+// SetIdentityLogEvents publishes the length of the log a holder stores and its limit.
+func SetIdentityLogEvents(shardName, identityHash, resource, cluster, name string, events, limit int) {
+	identityLogEvents.WithLabelValues(shardName, identityHash, resource, cluster, name).Set(float64(events))
+	identityLogEventLimit.WithLabelValues(shardName, identityHash, resource, cluster, name).Set(float64(limit))
+}
+
+// DeleteIdentityLogEvents stops publishing the length of the log a holder stores.
+func DeleteIdentityLogEvents(shardName, identityHash, resource, cluster, name string) {
+	identityLogEvents.DeleteLabelValues(shardName, identityHash, resource, cluster, name)
+	identityLogEventLimit.DeleteLabelValues(shardName, identityHash, resource, cluster, name)
 }
 
 // SetLogicalClusterObjectCount publishes the total object count and effective

@@ -178,18 +178,27 @@ func NewController(
 			c.enqueueAPIExport(export)
 			c.handleConditionMetricsOnAdd(export)
 			c.handleReadyDurationMetricOnAdd(export)
+			if c.identityReconciler != nil {
+				holder.ObserveMetrics(c.shardName, nil, holder.ForAPIExport(export))
+			}
 		},
 		UpdateFunc: func(oldObj, newObj interface{}) {
 			export := newObj.(*apisv1alpha2.APIExport)
 			c.enqueueAPIExport(export)
 			c.handleConditionMetricsOnUpdate(oldObj.(*apisv1alpha2.APIExport), export)
 			c.handleReadyDurationMetricOnUpdate(export)
+			if c.identityReconciler != nil {
+				holder.ObserveMetrics(c.shardName, holder.ForAPIExport(oldObj.(*apisv1alpha2.APIExport)), holder.ForAPIExport(export))
+			}
 		},
 		DeleteFunc: func(obj interface{}) {
 			export := tombstone.Obj[*apisv1alpha2.APIExport](obj)
 			c.enqueueAPIExport(export)
 			c.handleConditionMetricsOnDelete(export)
 			c.handleReadyDurationMetricOnDelete(export)
+			if c.identityReconciler != nil {
+				holder.ObserveMetrics(c.shardName, holder.ForAPIExport(export), nil)
+			}
 		},
 	})
 
