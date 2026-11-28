@@ -25,12 +25,14 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 
 	"github.com/kcp-dev/logicalcluster/v3"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	corev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
+	tenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
 	"github.com/kcp-dev/sdk/identity"
 	kcptesting "github.com/kcp-dev/sdk/testing"
@@ -45,7 +47,10 @@ type rehoming struct {
 	hash      string
 	oldHome   logicalcluster.Path
 	newHome   logicalcluster.Path
+	newHomeWS *tenancyv1alpha1.Workspace
 	consumer  logicalcluster.Path
+	// cowboy is the instance the consumer created before the handover.
+	cowboy    types.UID
 	successor identityv1alpha1.Successor
 }
 
@@ -53,8 +58,13 @@ type rehoming struct {
 // of the old one. With more than one shard the two exports live on different shards.
 func newRehoming(t *testing.T) rehoming {
 	t.Helper()
+	return newRehomingOn(t, newClients(t, kcptesting.SharedKcpServer(t)))
+}
 
-	c := newClients(t, kcptesting.SharedKcpServer(t))
+// newRehomingOn creates the exports and the consumer of a rehoming on the server of c.
+func newRehomingOn(t *testing.T, c clients) rehoming {
+	t.Helper()
+
 	newHomeOptions := []kcptesting.UnprivilegedWorkspaceOption{}
 	for _, shard := range c.server.ShardNames() {
 		if shard != corev1alpha1.RootShard {
@@ -65,16 +75,16 @@ func newRehoming(t *testing.T) rehoming {
 	r := rehoming{
 		c:        c,
 		oldHome:  c.newWorkspace(t, kcptesting.WithRootShard()),
-		newHome:  c.newWorkspace(t, newHomeOptions...),
 		consumer: c.newWorkspace(t),
 	}
+	r.newHome, r.newHomeWS = c.newWorkspaceOn(t, newHomeOptions...)
 
 	c.installSchema(t, r.oldHome)
 	c.installSchema(t, r.newHome)
 	c.createExport(t, r.oldHome, "cowboys", nil)
 	r.hash = c.export(t, r.oldHome, "cowboys", identityValid).Status.IdentityHash
 	c.bind(t, r.consumer, r.oldHome, "cowboys")
-	c.createCowboy(t, r.consumer, "luke")
+	r.cowboy = c.createCowboy(t, r.consumer, "luke")
 
 	oldRef := c.reference(t, r.oldHome, "cowboys")
 	newRef := c.reference(t, r.newHome, "cowboys")

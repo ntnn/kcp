@@ -168,15 +168,22 @@ func (c clients) newCacheReplica(t *testing.T, workspace *tenancyv1alpha1.Worksp
 
 // replaceLog replaces the log in the replica.
 func (replica cacheReplica) replaceLog(ctx context.Context, events []identity.Event) error {
+	return replica.write(ctx, func(object *unstructured.Unstructured) error {
+		log, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&identityv1alpha1.HolderStatus{Log: identity.EventsToAPI(events)})
+		if err != nil {
+			return err
+		}
+		return unstructured.SetNestedField(object.Object, log["log"], "status", "identity", "log")
+	})
+}
+
+// write changes the replica.
+func (replica cacheReplica) write(ctx context.Context, mutate func(*unstructured.Unstructured) error) error {
 	object, err := replica.client.Get(ctx, replica.name, metav1.GetOptions{})
 	if err != nil {
 		return err
 	}
-	log, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&identityv1alpha1.HolderStatus{Log: identity.EventsToAPI(events)})
-	if err != nil {
-		return err
-	}
-	if err := unstructured.SetNestedField(object.Object, log["log"], "status", "identity", "log"); err != nil {
+	if err := mutate(object); err != nil {
 		return err
 	}
 	_, err = replica.client.Update(ctx, object, metav1.UpdateOptions{})
