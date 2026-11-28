@@ -37,6 +37,11 @@ const (
 	// that is not current yet: the key of a successor, or the replacement on its way in.
 	SecretKeyNextMaster = "next-master-key"
 
+	// nativeAnchorPrefix precedes the anchor in the digest that is the hash of a native identity.
+	// A legacy key that starts with it is refused,
+	// so the public anchor cannot be turned into a legacy secret with the same hash.
+	nativeAnchorPrefix = "kcp.io/identity/anchor\n"
+
 	// legacyMasterKeyInfo is the HKDF info string for the first master key of a legacy identity.
 	// Changing it changes the anchor of every legacy identity.
 	legacyMasterKeyInfo = "kcp.io/identity/legacy-master-key/v1"
@@ -151,6 +156,8 @@ func PublicKey(key ed25519.PrivateKey) ed25519.PublicKey {
 
 // NativeHash returns the identity hash of a native identity with the anchor.
 func NativeHash(anchor ed25519.PublicKey) string {
-	sum := sha256.Sum256(anchor)
-	return hex.EncodeToString(sum[:])
+	hash := sha256.New()
+	hash.Write([]byte(nativeAnchorPrefix))
+	hash.Write(anchor)
+	return hex.EncodeToString(hash.Sum(nil))
 }

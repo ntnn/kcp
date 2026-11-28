@@ -17,6 +17,7 @@ limitations under the License.
 package identity
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"fmt"
@@ -66,6 +67,10 @@ func IdentityHash(secret *corev1.Secret) (string, error) {
 	key := secret.Data[apisv1alpha1.SecretKeyAPIExportIdentity]
 	if len(key) == 0 {
 		return "", fmt.Errorf("secret is missing data.%s", apisv1alpha1.SecretKeyAPIExportIdentity)
+	}
+	// Such a key would hash to the identity of a native anchor, which is public.
+	if bytes.HasPrefix(key, []byte(nativeAnchorPrefix)) {
+		return "", fmt.Errorf("data.%s of the secret must not start with %q", apisv1alpha1.SecretKeyAPIExportIdentity, nativeAnchorPrefix)
 	}
 
 	hashBytes := sha256.Sum256(key)

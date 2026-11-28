@@ -172,6 +172,27 @@ func TestNativeHash(t *testing.T) {
 
 	public, _ := testKey(t, 1)
 
-	// sha256 of the 32 raw bytes of the public key, checked with sha256sum.
-	assert.Equal(t, "34750f98bd59fcfc946da45aaabe933be154a4b5094e1c4abf42866505f3c97e", NativeHash(public))
+	// sha256 of the prefix and the 32 raw bytes of the public key, checked with sha256sum.
+	assert.Equal(t, "421823529cf2a7c3823888520337e63cbbba524b9e1c54a6c99292e3257de93b", NativeHash(public))
+}
+
+// A native anchor is public.
+// Without the refusal anyone could store it as a legacy key and get the hash of the native identity.
+func TestIdentityHash_refusesNativeAnchor(t *testing.T) {
+	t.Parallel()
+
+	public, _ := testKey(t, 1)
+	secret := &corev1.Secret{
+		Data: map[string][]byte{
+			apisv1alpha1.SecretKeyAPIExportIdentity: append([]byte(nativeAnchorPrefix), public...),
+		},
+	}
+
+	_, err := IdentityHash(secret)
+	require.Error(t, err)
+
+	secret.Data[apisv1alpha1.SecretKeyAPIExportIdentity] = public
+	hash, err := IdentityHash(secret)
+	require.NoError(t, err)
+	assert.NotEqual(t, NativeHash(public), hash, "the bare anchor as legacy key must not give the native hash")
 }
