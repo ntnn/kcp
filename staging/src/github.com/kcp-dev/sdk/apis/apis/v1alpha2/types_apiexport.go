@@ -23,6 +23,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/kcp-dev/sdk/apis/apis"
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 )
 
@@ -206,11 +207,18 @@ type ResourceSchemaStorageVirtual struct {
 
 // Identity defines the identity of an APIExport, i.e. determines the etcd prefix
 // data of this APIExport are stored under.
+//
+// +kubebuilder:validation:XValidation:rule="!has(self.hash) || !has(self.masterKey)",message="hash and masterKey are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="has(self.hash) == has(oldSelf.hash) && (!has(self.hash) || self.hash == oldSelf.hash)",message="hash is immutable"
+// +kubebuilder:validation:XValidation:rule="has(self.masterKey) == has(oldSelf.masterKey) && (!has(self.masterKey) || self.masterKey == oldSelf.masterKey)",message="masterKey is immutable"
 type Identity struct {
 	// secretRef is a reference to a secret that contains the API identity in the 'key' file.
 	//
 	// +optional
 	SecretRef *corev1.SecretReference `json:"secretRef,omitempty"`
+
+	// The fields below are used with the IdentityStatements feature gate only.
+	identityv1alpha1.HolderSpec `json:",inline"`
 }
 
 // MaximalPermissionPolicy is a wrapper type around the multiple options that would be allowed.
@@ -348,6 +356,12 @@ type APIExportStatus struct {
 	//
 	// +optional
 	IdentityHash string `json:"identityHash,omitempty"`
+
+	// identity is the signed state of the API identity as this APIExport knows it.
+	// It is set with the IdentityStatements feature gate only.
+	//
+	// +optional
+	Identity *identityv1alpha1.HolderStatus `json:"identity,omitempty"`
 
 	// conditions is a list of conditions that apply to the APIExport.
 	//

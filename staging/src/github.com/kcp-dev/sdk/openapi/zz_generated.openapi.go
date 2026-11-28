@@ -33,6 +33,7 @@ import (
 	v1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	cachev1alpha1 "github.com/kcp-dev/sdk/apis/cache/v1alpha1"
 	corev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	migrationv1alpha1 "github.com/kcp-dev/sdk/apis/migration/v1alpha1"
 	tenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
@@ -134,6 +135,16 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		corev1alpha1.ShardResourceLimits{}.OpenAPIModelName():                         schema_sdk_apis_core_v1alpha1_ShardResourceLimits(ref),
 		corev1alpha1.ShardSpec{}.OpenAPIModelName():                                   schema_sdk_apis_core_v1alpha1_ShardSpec(ref),
 		corev1alpha1.ShardStatus{}.OpenAPIModelName():                                 schema_sdk_apis_core_v1alpha1_ShardStatus(ref),
+		identityv1alpha1.Certification{}.OpenAPIModelName():                           schema_sdk_apis_identity_v1alpha1_Certification(ref),
+		identityv1alpha1.HolderReference{}.OpenAPIModelName():                         schema_sdk_apis_identity_v1alpha1_HolderReference(ref),
+		identityv1alpha1.HolderSpec{}.OpenAPIModelName():                              schema_sdk_apis_identity_v1alpha1_HolderSpec(ref),
+		identityv1alpha1.HolderStatus{}.OpenAPIModelName():                            schema_sdk_apis_identity_v1alpha1_HolderStatus(ref),
+		identityv1alpha1.KeyOffer{}.OpenAPIModelName():                                schema_sdk_apis_identity_v1alpha1_KeyOffer(ref),
+		identityv1alpha1.Pin{}.OpenAPIModelName():                                     schema_sdk_apis_identity_v1alpha1_Pin(ref),
+		identityv1alpha1.PossessionProof{}.OpenAPIModelName():                         schema_sdk_apis_identity_v1alpha1_PossessionProof(ref),
+		identityv1alpha1.Recovery{}.OpenAPIModelName():                                schema_sdk_apis_identity_v1alpha1_Recovery(ref),
+		identityv1alpha1.Statement{}.OpenAPIModelName():                               schema_sdk_apis_identity_v1alpha1_Statement(ref),
+		identityv1alpha1.Successor{}.OpenAPIModelName():                               schema_sdk_apis_identity_v1alpha1_Successor(ref),
 		migrationv1alpha1.EtcdEntry{}.OpenAPIModelName():                              schema_sdk_apis_migration_v1alpha1_EtcdEntry(ref),
 		migrationv1alpha1.EtcdEntryDigest{}.OpenAPIModelName():                        schema_sdk_apis_migration_v1alpha1_EtcdEntryDigest(ref),
 		migrationv1alpha1.LogicalClusterDigest{}.OpenAPIModelName():                   schema_sdk_apis_migration_v1alpha1_LogicalClusterDigest(ref),
@@ -2531,6 +2542,12 @@ func schema_sdk_apis_apis_v1alpha2_APIExportStatus(ref common.ReferenceCallback)
 							Format:      "",
 						},
 					},
+					"identity": {
+						SchemaProps: spec.SchemaProps{
+							Description: "identity is the signed state of the API identity as this APIExport knows it. It is set with the IdentityStatements feature gate only.",
+							Ref:         ref(identityv1alpha1.HolderStatus{}.OpenAPIModelName()),
+						},
+					},
 					"conditions": {
 						SchemaProps: spec.SchemaProps{
 							Description: "conditions is a list of conditions that apply to the APIExport.",
@@ -2561,7 +2578,7 @@ func schema_sdk_apis_apis_v1alpha2_APIExportStatus(ref common.ReferenceCallback)
 			},
 		},
 		Dependencies: []string{
-			v1alpha2.VirtualWorkspace{}.OpenAPIModelName(), conditionsv1alpha1.Condition{}.OpenAPIModelName()},
+			v1alpha2.VirtualWorkspace{}.OpenAPIModelName(), identityv1alpha1.HolderStatus{}.OpenAPIModelName(), conditionsv1alpha1.Condition{}.OpenAPIModelName()},
 	}
 }
 
@@ -2829,11 +2846,73 @@ func schema_sdk_apis_apis_v1alpha2_Identity(ref common.ReferenceCallback) common
 							Ref:         ref("k8s.io/api/core/v1.SecretReference"),
 						},
 					},
+					"hash": {
+						SchemaProps: spec.SchemaProps{
+							Description: "hash joins an existing identity instead of creating one. The holder serves the identity once a statement of the identity names it. It cannot be changed.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"masterKey": {
+						SchemaProps: spec.SchemaProps{
+							Description: "masterKey creates an identity whose master private key is kept outside of kcp. No secret is created; statements and proofs are signed outside and handed in through statement and possessionProof. It cannot be changed.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+					"members": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "members lists every holder that may serve the identity without having the master key. A holder that has the master key signs a statement when this list changes.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.HolderReference{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+					"successor": {
+						SchemaProps: spec.SchemaProps{
+							Description: "successor hands the identity to the master key of another holder.",
+							Ref:         ref(identityv1alpha1.Successor{}.OpenAPIModelName()),
+						},
+					},
+					"statement": {
+						SchemaProps: spec.SchemaProps{
+							Description: "statement is a statement that was signed outside of kcp.",
+							Ref:         ref(identityv1alpha1.Statement{}.OpenAPIModelName()),
+						},
+					},
+					"possessionProof": {
+						SchemaProps: spec.SchemaProps{
+							Description: "possessionProof is a possession proof for this holder that was signed outside of kcp.",
+							Ref:         ref(identityv1alpha1.PossessionProof{}.OpenAPIModelName()),
+						},
+					},
+					"certification": {
+						SchemaProps: spec.SchemaProps{
+							Description: "certification is a certification of the identity signed by a platform key.",
+							Ref:         ref(identityv1alpha1.Certification{}.OpenAPIModelName()),
+						},
+					},
+					"recovery": {
+						SchemaProps: spec.SchemaProps{
+							Description: "recovery is a recovery of the identity signed by a platform key.",
+							Ref:         ref(identityv1alpha1.Recovery{}.OpenAPIModelName()),
+						},
+					},
 				},
 			},
 		},
 		Dependencies: []string{
-			"k8s.io/api/core/v1.SecretReference"},
+			identityv1alpha1.Certification{}.OpenAPIModelName(), identityv1alpha1.HolderReference{}.OpenAPIModelName(), identityv1alpha1.PossessionProof{}.OpenAPIModelName(), identityv1alpha1.Recovery{}.OpenAPIModelName(), identityv1alpha1.Statement{}.OpenAPIModelName(), identityv1alpha1.Successor{}.OpenAPIModelName(), "k8s.io/api/core/v1.SecretReference"},
 	}
 }
 
@@ -3608,6 +3687,12 @@ func schema_sdk_apis_cache_v1alpha1_ClusterCachedResourceStatus(ref common.Refer
 							Format:      "",
 						},
 					},
+					"identity": {
+						SchemaProps: spec.SchemaProps{
+							Description: "identity is the signed state of the API identity as this ClusterCachedResource knows it. It is set with the IdentityStatements feature gate only.",
+							Ref:         ref(identityv1alpha1.HolderStatus{}.OpenAPIModelName()),
+						},
+					},
 					"resourceCounts": {
 						SchemaProps: spec.SchemaProps{
 							Description: "ResourceCount is the number of resources that match the label selector",
@@ -3638,7 +3723,7 @@ func schema_sdk_apis_cache_v1alpha1_ClusterCachedResourceStatus(ref common.Refer
 			},
 		},
 		Dependencies: []string{
-			cachev1alpha1.ResourceCount{}.OpenAPIModelName(), conditionsv1alpha1.Condition{}.OpenAPIModelName()},
+			cachev1alpha1.ResourceCount{}.OpenAPIModelName(), identityv1alpha1.HolderStatus{}.OpenAPIModelName(), conditionsv1alpha1.Condition{}.OpenAPIModelName()},
 	}
 }
 
@@ -3720,11 +3805,73 @@ func schema_sdk_apis_cache_v1alpha1_Identity(ref common.ReferenceCallback) commo
 							Ref:         ref("k8s.io/api/core/v1.SecretReference"),
 						},
 					},
+					"hash": {
+						SchemaProps: spec.SchemaProps{
+							Description: "hash joins an existing identity instead of creating one. The holder serves the identity once a statement of the identity names it. It cannot be changed.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"masterKey": {
+						SchemaProps: spec.SchemaProps{
+							Description: "masterKey creates an identity whose master private key is kept outside of kcp. No secret is created; statements and proofs are signed outside and handed in through statement and possessionProof. It cannot be changed.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+					"members": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "members lists every holder that may serve the identity without having the master key. A holder that has the master key signs a statement when this list changes.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.HolderReference{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+					"successor": {
+						SchemaProps: spec.SchemaProps{
+							Description: "successor hands the identity to the master key of another holder.",
+							Ref:         ref(identityv1alpha1.Successor{}.OpenAPIModelName()),
+						},
+					},
+					"statement": {
+						SchemaProps: spec.SchemaProps{
+							Description: "statement is a statement that was signed outside of kcp.",
+							Ref:         ref(identityv1alpha1.Statement{}.OpenAPIModelName()),
+						},
+					},
+					"possessionProof": {
+						SchemaProps: spec.SchemaProps{
+							Description: "possessionProof is a possession proof for this holder that was signed outside of kcp.",
+							Ref:         ref(identityv1alpha1.PossessionProof{}.OpenAPIModelName()),
+						},
+					},
+					"certification": {
+						SchemaProps: spec.SchemaProps{
+							Description: "certification is a certification of the identity signed by a platform key.",
+							Ref:         ref(identityv1alpha1.Certification{}.OpenAPIModelName()),
+						},
+					},
+					"recovery": {
+						SchemaProps: spec.SchemaProps{
+							Description: "recovery is a recovery of the identity signed by a platform key.",
+							Ref:         ref(identityv1alpha1.Recovery{}.OpenAPIModelName()),
+						},
+					},
 				},
 			},
 		},
 		Dependencies: []string{
-			"k8s.io/api/core/v1.SecretReference"},
+			identityv1alpha1.Certification{}.OpenAPIModelName(), identityv1alpha1.HolderReference{}.OpenAPIModelName(), identityv1alpha1.PossessionProof{}.OpenAPIModelName(), identityv1alpha1.Recovery{}.OpenAPIModelName(), identityv1alpha1.Statement{}.OpenAPIModelName(), identityv1alpha1.Successor{}.OpenAPIModelName(), "k8s.io/api/core/v1.SecretReference"},
 	}
 }
 
@@ -4401,6 +4548,607 @@ func schema_sdk_apis_core_v1alpha1_ShardStatus(ref common.ReferenceCallback) com
 		},
 		Dependencies: []string{
 			conditionsv1alpha1.Condition{}.OpenAPIModelName(), "k8s.io/apimachinery/pkg/api/resource.Quantity"},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_Certification(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "Certification binds the hash of an identity that predates signed identities to its anchor. It is signed by a platform key.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"version": {
+						SchemaProps: spec.SchemaProps{
+							Description: "version is the format version of the signed content.",
+							Default:     0,
+							Type:        []string{"integer"},
+							Format:      "int32",
+						},
+					},
+					"algorithm": {
+						SchemaProps: spec.SchemaProps{
+							Description: "algorithm names the signature and digest algorithms.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"identityHash": {
+						SchemaProps: spec.SchemaProps{
+							Description: "identityHash is the identity the certification is about.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"anchor": {
+						SchemaProps: spec.SchemaProps{
+							Description: "anchor is the first master public key of the identity.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+					"signature": {
+						SchemaProps: spec.SchemaProps{
+							Description: "signature is the signature of a platform key over the fields above.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+				},
+				Required: []string{"version", "algorithm", "identityHash", "anchor", "signature"},
+			},
+		},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_HolderReference(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "HolderReference names an object that holds an identity by its location.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"group": {
+						SchemaProps: spec.SchemaProps{
+							Description: "group is the API group of the holder.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"resource": {
+						SchemaProps: spec.SchemaProps{
+							Description: "resource is the resource of the holder, for example apiexports.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"cluster": {
+						SchemaProps: spec.SchemaProps{
+							Description: "cluster is the name of the logical cluster the holder lives in. It is the name, not a workspace path.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"name": {
+						SchemaProps: spec.SchemaProps{
+							Description: "name is the name of the holder.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"resource", "cluster", "name"},
+			},
+		},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_HolderSpec(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "HolderSpec is what the owner of a holder wants for its identity. Everything signed in here is verified before it is used.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"hash": {
+						SchemaProps: spec.SchemaProps{
+							Description: "hash joins an existing identity instead of creating one. The holder serves the identity once a statement of the identity names it. It cannot be changed.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"masterKey": {
+						SchemaProps: spec.SchemaProps{
+							Description: "masterKey creates an identity whose master private key is kept outside of kcp. No secret is created; statements and proofs are signed outside and handed in through statement and possessionProof. It cannot be changed.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+					"members": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "members lists every holder that may serve the identity without having the master key. A holder that has the master key signs a statement when this list changes.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.HolderReference{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+					"successor": {
+						SchemaProps: spec.SchemaProps{
+							Description: "successor hands the identity to the master key of another holder.",
+							Ref:         ref(identityv1alpha1.Successor{}.OpenAPIModelName()),
+						},
+					},
+					"statement": {
+						SchemaProps: spec.SchemaProps{
+							Description: "statement is a statement that was signed outside of kcp.",
+							Ref:         ref(identityv1alpha1.Statement{}.OpenAPIModelName()),
+						},
+					},
+					"possessionProof": {
+						SchemaProps: spec.SchemaProps{
+							Description: "possessionProof is a possession proof for this holder that was signed outside of kcp.",
+							Ref:         ref(identityv1alpha1.PossessionProof{}.OpenAPIModelName()),
+						},
+					},
+					"certification": {
+						SchemaProps: spec.SchemaProps{
+							Description: "certification is a certification of the identity signed by a platform key.",
+							Ref:         ref(identityv1alpha1.Certification{}.OpenAPIModelName()),
+						},
+					},
+					"recovery": {
+						SchemaProps: spec.SchemaProps{
+							Description: "recovery is a recovery of the identity signed by a platform key.",
+							Ref:         ref(identityv1alpha1.Recovery{}.OpenAPIModelName()),
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			identityv1alpha1.Certification{}.OpenAPIModelName(), identityv1alpha1.HolderReference{}.OpenAPIModelName(), identityv1alpha1.PossessionProof{}.OpenAPIModelName(), identityv1alpha1.Recovery{}.OpenAPIModelName(), identityv1alpha1.Statement{}.OpenAPIModelName(), identityv1alpha1.Successor{}.OpenAPIModelName()},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_HolderStatus(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "HolderStatus is what a holder publishes about its identity. Nothing in here is trusted because it is written here: every part is verified by signature where it is used.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"anchor": {
+						SchemaProps: spec.SchemaProps{
+							Description: "anchor is the key the chain of the identity starts from: its first master public key, or the master key of the recovery.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+					"certification": {
+						SchemaProps: spec.SchemaProps{
+							Description: "certification binds the hash of an identity that predates signed identities to the anchor.",
+							Ref:         ref(identityv1alpha1.Certification{}.OpenAPIModelName()),
+						},
+					},
+					"recovery": {
+						SchemaProps: spec.SchemaProps{
+							Description: "recovery is the platform recovery the anchor comes from.",
+							Ref:         ref(identityv1alpha1.Recovery{}.OpenAPIModelName()),
+						},
+					},
+					"chain": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "chain holds the master key transitions in order.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.Statement{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+					"current": {
+						SchemaProps: spec.SchemaProps{
+							Description: "current is the statement in force, unless that is the last transition.",
+							Ref:         ref(identityv1alpha1.Statement{}.OpenAPIModelName()),
+						},
+					},
+					"evidence": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "evidence holds the statements that prove a fork or a conflict.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.Statement{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+					"possessionProof": {
+						SchemaProps: spec.SchemaProps{
+							Description: "possessionProof shows that this holder has the current master key.",
+							Ref:         ref(identityv1alpha1.PossessionProof{}.OpenAPIModelName()),
+						},
+					},
+					"keyOffer": {
+						SchemaProps: spec.SchemaProps{
+							Description: "keyOffer is a master key in the secret of this holder that is ready to take over the identity. A successor is named with the offer read in the workspace of this holder.",
+							Ref:         ref(identityv1alpha1.KeyOffer{}.OpenAPIModelName()),
+						},
+					},
+					"membersDigest": {
+						SchemaProps: spec.SchemaProps{
+							Description: "membersDigest is the digest of the spec.identity.members this holder acted on last.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			identityv1alpha1.Certification{}.OpenAPIModelName(), identityv1alpha1.KeyOffer{}.OpenAPIModelName(), identityv1alpha1.PossessionProof{}.OpenAPIModelName(), identityv1alpha1.Recovery{}.OpenAPIModelName(), identityv1alpha1.Statement{}.OpenAPIModelName()},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_KeyOffer(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "KeyOffer is a master key that is ready to take over an identity.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"masterKey": {
+						SchemaProps: spec.SchemaProps{
+							Description: "masterKey is the public key that is offered as the next master key.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+					"generation": {
+						SchemaProps: spec.SchemaProps{
+							Description: "generation is the generation of the transition the proof was made for.",
+							Default:     0,
+							Type:        []string{"integer"},
+							Format:      "int64",
+						},
+					},
+					"proof": {
+						SchemaProps: spec.SchemaProps{
+							Description: "proof is the signature of masterKey over identity hash and generation.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+				},
+				Required: []string{"masterKey", "generation", "proof"},
+			},
+		},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_Pin(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "Pin is what a consumer remembers of an identity it accepted. A later state of the identity is accepted only when it extends the pin.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"anchor": {
+						SchemaProps: spec.SchemaProps{
+							Description: "anchor is the key the chain of the identity starts from.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+					"chainLength": {
+						SchemaProps: spec.SchemaProps{
+							Description: "chainLength is the number of master key transitions that were accepted.",
+							Type:        []string{"integer"},
+							Format:      "int32",
+						},
+					},
+					"lastTransition": {
+						SchemaProps: spec.SchemaProps{
+							Description: "lastTransition is the digest of the last accepted transition.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"generation": {
+						SchemaProps: spec.SchemaProps{
+							Description: "generation is the generation of the statement that was in force.",
+							Type:        []string{"integer"},
+							Format:      "int64",
+						},
+					},
+					"statement": {
+						SchemaProps: spec.SchemaProps{
+							Description: "statement is the digest of the statement that was in force.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"recoveryCounter": {
+						SchemaProps: spec.SchemaProps{
+							Description: "recoveryCounter is the counter of the recovery the anchor comes from.",
+							Type:        []string{"integer"},
+							Format:      "int64",
+						},
+					},
+				},
+				Required: []string{"anchor"},
+			},
+		},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_PossessionProof(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "PossessionProof shows that a holder has the master key of an identity.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"signature": {
+						SchemaProps: spec.SchemaProps{
+							Description: "signature is the signature of the current master key over the identity hash and the location of the holder.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+				},
+				Required: []string{"signature"},
+			},
+		},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_Recovery(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "Recovery replaces the anchor of an identity. Chain and statements start again below the master key it names. It is signed by a platform key.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"version": {
+						SchemaProps: spec.SchemaProps{
+							Description: "version is the format version of the signed content.",
+							Default:     0,
+							Type:        []string{"integer"},
+							Format:      "int32",
+						},
+					},
+					"algorithm": {
+						SchemaProps: spec.SchemaProps{
+							Description: "algorithm names the signature and digest algorithms.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"identityHash": {
+						SchemaProps: spec.SchemaProps{
+							Description: "identityHash is the identity the recovery is about.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"counter": {
+						SchemaProps: spec.SchemaProps{
+							Description: "counter orders the recoveries of an identity. The highest counter wins.",
+							Default:     0,
+							Type:        []string{"integer"},
+							Format:      "int64",
+						},
+					},
+					"masterKey": {
+						SchemaProps: spec.SchemaProps{
+							Description: "masterKey is the public key that is master key from here on. It must never have been a master key of the identity before.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+					"members": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "members lists every holder that may serve the identity without having the master key.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.HolderReference{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+					"signature": {
+						SchemaProps: spec.SchemaProps{
+							Description: "signature is the signature of a platform key over the fields above.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+				},
+				Required: []string{"version", "algorithm", "identityHash", "counter", "masterKey", "signature"},
+			},
+		},
+		Dependencies: []string{
+			identityv1alpha1.HolderReference{}.OpenAPIModelName()},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_Statement(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "Statement is signed by the master key of an identity. It names every holder that may serve the identity and, on a transition, the next master key.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"version": {
+						SchemaProps: spec.SchemaProps{
+							Description: "version is the format version of the signed content.",
+							Default:     0,
+							Type:        []string{"integer"},
+							Format:      "int32",
+						},
+					},
+					"algorithm": {
+						SchemaProps: spec.SchemaProps{
+							Description: "algorithm names the signature and digest algorithms.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"identityHash": {
+						SchemaProps: spec.SchemaProps{
+							Description: "identityHash is the identity the statement is about.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"generation": {
+						SchemaProps: spec.SchemaProps{
+							Description: "generation orders the statements of an identity. A statement with a higher generation replaces one with a lower.",
+							Default:     0,
+							Type:        []string{"integer"},
+							Format:      "int64",
+						},
+					},
+					"masterKey": {
+						SchemaProps: spec.SchemaProps{
+							Description: "masterKey is the public key that signed the statement.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+					"members": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "members lists every holder that may serve the identity without having the master key.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(identityv1alpha1.HolderReference{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+					"nextMasterKey": {
+						SchemaProps: spec.SchemaProps{
+							Description: "nextMasterKey is set on a transition: the public key that is master key from here on.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+					"nextMasterProof": {
+						SchemaProps: spec.SchemaProps{
+							Description: "nextMasterProof is the signature of the next master key over identity hash and generation.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+					"signature": {
+						SchemaProps: spec.SchemaProps{
+							Description: "signature is the signature of masterKey over the fields above.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+				},
+				Required: []string{"version", "algorithm", "identityHash", "generation", "masterKey", "signature"},
+			},
+		},
+		Dependencies: []string{
+			identityv1alpha1.HolderReference{}.OpenAPIModelName()},
+	}
+}
+
+func schema_sdk_apis_identity_v1alpha1_Successor(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "Successor names the holder an identity is handed to, and the key it offered.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"reference": {
+						SchemaProps: spec.SchemaProps{
+							Description: "reference is the location of the successor.",
+							Default:     map[string]interface{}{},
+							Ref:         ref(identityv1alpha1.HolderReference{}.OpenAPIModelName()),
+						},
+					},
+					"masterKey": {
+						SchemaProps: spec.SchemaProps{
+							Description: "masterKey is the public key that is offered as the next master key.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+					"generation": {
+						SchemaProps: spec.SchemaProps{
+							Description: "generation is the generation of the transition the proof was made for.",
+							Default:     0,
+							Type:        []string{"integer"},
+							Format:      "int64",
+						},
+					},
+					"proof": {
+						SchemaProps: spec.SchemaProps{
+							Description: "proof is the signature of masterKey over identity hash and generation.",
+							Type:        []string{"string"},
+							Format:      "byte",
+						},
+					},
+				},
+				Required: []string{"reference", "masterKey", "generation", "proof"},
+			},
+		},
+		Dependencies: []string{
+			identityv1alpha1.HolderReference{}.OpenAPIModelName()},
 	}
 }
 

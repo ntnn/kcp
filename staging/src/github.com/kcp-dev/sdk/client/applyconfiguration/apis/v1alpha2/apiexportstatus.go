@@ -19,7 +19,8 @@ limitations under the License.
 package v1alpha2
 
 import (
-	v1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
+	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
+	v1alpha1 "github.com/kcp-dev/sdk/client/applyconfiguration/identity/v1alpha1"
 )
 
 // APIExportStatusApplyConfiguration represents a declarative configuration of the APIExportStatus type for use
@@ -30,8 +31,11 @@ type APIExportStatusApplyConfiguration struct {
 	// identityHash is the hash of the API identity key of this APIExport. This value
 	// is immutable as soon as it is set.
 	IdentityHash *string `json:"identityHash,omitempty"`
+	// identity is the signed state of the API identity as this APIExport knows it.
+	// It is set with the IdentityStatements feature gate only.
+	Identity *v1alpha1.HolderStatusApplyConfiguration `json:"identity,omitempty"`
 	// conditions is a list of conditions that apply to the APIExport.
-	Conditions *v1alpha1.Conditions `json:"conditions,omitempty"`
+	Conditions *conditionsv1alpha1.Conditions `json:"conditions,omitempty"`
 	// virtualWorkspaces contains all APIExport virtual workspace URLs.
 	// this field is empty unless kcp has been started with the
 	// 'EnableDeprecatedAPIExportVirtualWorkspacesUrls' feature gate.
@@ -55,10 +59,18 @@ func (b *APIExportStatusApplyConfiguration) WithIdentityHash(value string) *APIE
 	return b
 }
 
+// WithIdentity sets the Identity field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Identity field is set to the value of the last call.
+func (b *APIExportStatusApplyConfiguration) WithIdentity(value *v1alpha1.HolderStatusApplyConfiguration) *APIExportStatusApplyConfiguration {
+	b.Identity = value
+	return b
+}
+
 // WithConditions sets the Conditions field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
 // If called multiple times, the Conditions field is set to the value of the last call.
-func (b *APIExportStatusApplyConfiguration) WithConditions(value v1alpha1.Conditions) *APIExportStatusApplyConfiguration {
+func (b *APIExportStatusApplyConfiguration) WithConditions(value conditionsv1alpha1.Conditions) *APIExportStatusApplyConfiguration {
 	b.Conditions = &value
 	return b
 }

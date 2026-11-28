@@ -24,6 +24,7 @@ package v1alpha2
 import (
 	unsafe "unsafe"
 
+	v1 "k8s.io/api/core/v1"
 	conversion "k8s.io/apimachinery/pkg/conversion"
 	runtime "k8s.io/apimachinery/pkg/runtime"
 
@@ -70,11 +71,6 @@ func RegisterConversions(s *runtime.Scheme) error {
 	}
 	if err := s.AddGeneratedConversionFunc((*v1alpha1.APIExportList)(nil), (*APIExportList)(nil), func(a, b interface{}, scope conversion.Scope) error {
 		return Convert_v1alpha1_APIExportList_To_v1alpha2_APIExportList(a.(*v1alpha1.APIExportList), b.(*APIExportList), scope)
-	}); err != nil {
-		return err
-	}
-	if err := s.AddGeneratedConversionFunc((*APIExportStatus)(nil), (*v1alpha1.APIExportStatus)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1alpha2_APIExportStatus_To_v1alpha1_APIExportStatus(a.(*APIExportStatus), b.(*v1alpha1.APIExportStatus), scope)
 	}); err != nil {
 		return err
 	}
@@ -130,11 +126,6 @@ func RegisterConversions(s *runtime.Scheme) error {
 	}
 	if err := s.AddGeneratedConversionFunc((*v1alpha1.GroupResource)(nil), (*GroupResource)(nil), func(a, b interface{}, scope conversion.Scope) error {
 		return Convert_v1alpha1_GroupResource_To_v1alpha2_GroupResource(a.(*v1alpha1.GroupResource), b.(*GroupResource), scope)
-	}); err != nil {
-		return err
-	}
-	if err := s.AddGeneratedConversionFunc((*Identity)(nil), (*v1alpha1.Identity)(nil), func(a, b interface{}, scope conversion.Scope) error {
-		return Convert_v1alpha2_Identity_To_v1alpha1_Identity(a.(*Identity), b.(*v1alpha1.Identity), scope)
 	}); err != nil {
 		return err
 	}
@@ -228,6 +219,11 @@ func RegisterConversions(s *runtime.Scheme) error {
 	}); err != nil {
 		return err
 	}
+	if err := s.AddConversionFunc((*APIExportStatus)(nil), (*v1alpha1.APIExportStatus)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1alpha2_APIExportStatus_To_v1alpha1_APIExportStatus(a.(*APIExportStatus), b.(*v1alpha1.APIExportStatus), scope)
+	}); err != nil {
+		return err
+	}
 	if err := s.AddConversionFunc((*APIExport)(nil), (*v1alpha1.APIExport)(nil), func(a, b interface{}, scope conversion.Scope) error {
 		return Convert_v1alpha2_APIExport_To_v1alpha1_APIExport(a.(*APIExport), b.(*v1alpha1.APIExport), scope)
 	}); err != nil {
@@ -235,6 +231,11 @@ func RegisterConversions(s *runtime.Scheme) error {
 	}
 	if err := s.AddConversionFunc((*AcceptablePermissionClaim)(nil), (*v1alpha1.AcceptablePermissionClaim)(nil), func(a, b interface{}, scope conversion.Scope) error {
 		return Convert_v1alpha2_AcceptablePermissionClaim_To_v1alpha1_AcceptablePermissionClaim(a.(*AcceptablePermissionClaim), b.(*v1alpha1.AcceptablePermissionClaim), scope)
+	}); err != nil {
+		return err
+	}
+	if err := s.AddConversionFunc((*Identity)(nil), (*v1alpha1.Identity)(nil), func(a, b interface{}, scope conversion.Scope) error {
+		return Convert_v1alpha2_Identity_To_v1alpha1_Identity(a.(*Identity), b.(*v1alpha1.Identity), scope)
 	}); err != nil {
 		return err
 	}
@@ -493,7 +494,15 @@ func Convert_v1alpha1_APIExportList_To_v1alpha2_APIExportList(in *v1alpha1.APIEx
 
 func autoConvert_v1alpha2_APIExportSpec_To_v1alpha1_APIExportSpec(in *APIExportSpec, out *v1alpha1.APIExportSpec, s conversion.Scope) error {
 	// WARNING: in.Resources requires manual conversion: does not exist in peer-type
-	out.Identity = (*v1alpha1.Identity)(unsafe.Pointer(in.Identity))
+	if in.Identity != nil {
+		in, out := &in.Identity, &out.Identity
+		*out = new(v1alpha1.Identity)
+		if err := Convert_v1alpha2_Identity_To_v1alpha1_Identity(*in, *out, s); err != nil {
+			return err
+		}
+	} else {
+		out.Identity = nil
+	}
 	out.MaximalPermissionPolicy = (*v1alpha1.MaximalPermissionPolicy)(unsafe.Pointer(in.MaximalPermissionPolicy))
 	if in.PermissionClaims != nil {
 		in, out := &in.PermissionClaims, &out.PermissionClaims
@@ -511,7 +520,15 @@ func autoConvert_v1alpha2_APIExportSpec_To_v1alpha1_APIExportSpec(in *APIExportS
 
 func autoConvert_v1alpha1_APIExportSpec_To_v1alpha2_APIExportSpec(in *v1alpha1.APIExportSpec, out *APIExportSpec, s conversion.Scope) error {
 	// WARNING: in.LatestResourceSchemas requires manual conversion: does not exist in peer-type
-	out.Identity = (*Identity)(unsafe.Pointer(in.Identity))
+	if in.Identity != nil {
+		in, out := &in.Identity, &out.Identity
+		*out = new(Identity)
+		if err := Convert_v1alpha1_Identity_To_v1alpha2_Identity(*in, *out, s); err != nil {
+			return err
+		}
+	} else {
+		out.Identity = nil
+	}
 	out.MaximalPermissionPolicy = (*MaximalPermissionPolicy)(unsafe.Pointer(in.MaximalPermissionPolicy))
 	if in.PermissionClaims != nil {
 		in, out := &in.PermissionClaims, &out.PermissionClaims
@@ -528,17 +545,17 @@ func autoConvert_v1alpha1_APIExportSpec_To_v1alpha2_APIExportSpec(in *v1alpha1.A
 }
 
 func autoConvert_v1alpha2_APIExportStatus_To_v1alpha1_APIExportStatus(in *APIExportStatus, out *v1alpha1.APIExportStatus, s conversion.Scope) error {
-	*out = *(*v1alpha1.APIExportStatus)(unsafe.Pointer(in))
+	out.IdentityHash = in.IdentityHash
+	// WARNING: in.Identity requires manual conversion: does not exist in peer-type
+	out.Conditions = *(*conditionsv1alpha1.Conditions)(unsafe.Pointer(&in.Conditions))
+	out.VirtualWorkspaces = *(*[]v1alpha1.VirtualWorkspace)(unsafe.Pointer(&in.VirtualWorkspaces))
 	return nil
 }
 
-// Convert_v1alpha2_APIExportStatus_To_v1alpha1_APIExportStatus is an autogenerated conversion function.
-func Convert_v1alpha2_APIExportStatus_To_v1alpha1_APIExportStatus(in *APIExportStatus, out *v1alpha1.APIExportStatus, s conversion.Scope) error {
-	return autoConvert_v1alpha2_APIExportStatus_To_v1alpha1_APIExportStatus(in, out, s)
-}
-
 func autoConvert_v1alpha1_APIExportStatus_To_v1alpha2_APIExportStatus(in *v1alpha1.APIExportStatus, out *APIExportStatus, s conversion.Scope) error {
-	*out = *(*APIExportStatus)(unsafe.Pointer(in))
+	out.IdentityHash = in.IdentityHash
+	out.Conditions = *(*conditionsv1alpha1.Conditions)(unsafe.Pointer(&in.Conditions))
+	out.VirtualWorkspaces = *(*[]VirtualWorkspace)(unsafe.Pointer(&in.VirtualWorkspaces))
 	return nil
 }
 
@@ -660,17 +677,13 @@ func Convert_v1alpha1_GroupResource_To_v1alpha2_GroupResource(in *v1alpha1.Group
 }
 
 func autoConvert_v1alpha2_Identity_To_v1alpha1_Identity(in *Identity, out *v1alpha1.Identity, s conversion.Scope) error {
-	*out = *(*v1alpha1.Identity)(unsafe.Pointer(in))
+	out.SecretRef = (*v1.SecretReference)(unsafe.Pointer(in.SecretRef))
+	// WARNING: in.HolderSpec requires manual conversion: does not exist in peer-type
 	return nil
 }
 
-// Convert_v1alpha2_Identity_To_v1alpha1_Identity is an autogenerated conversion function.
-func Convert_v1alpha2_Identity_To_v1alpha1_Identity(in *Identity, out *v1alpha1.Identity, s conversion.Scope) error {
-	return autoConvert_v1alpha2_Identity_To_v1alpha1_Identity(in, out, s)
-}
-
 func autoConvert_v1alpha1_Identity_To_v1alpha2_Identity(in *v1alpha1.Identity, out *Identity, s conversion.Scope) error {
-	*out = *(*Identity)(unsafe.Pointer(in))
+	out.SecretRef = (*v1.SecretReference)(unsafe.Pointer(in.SecretRef))
 	return nil
 }
 

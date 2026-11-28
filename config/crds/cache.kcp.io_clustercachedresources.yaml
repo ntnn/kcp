@@ -68,6 +68,191 @@ spec:
                   The identity is defaulted. A secret with the name of the ClusterCachedResource is automatically
                   created.
                 properties:
+                  certification:
+                    description: certification is a certification of the identity
+                      signed by a platform key.
+                    properties:
+                      algorithm:
+                        description: algorithm names the signature and digest algorithms.
+                        maxLength: 64
+                        type: string
+                      anchor:
+                        description: anchor is the first master public key of the
+                          identity.
+                        format: byte
+                        maxLength: 44
+                        type: string
+                      identityHash:
+                        description: identityHash is the identity the certification
+                          is about.
+                        maxLength: 64
+                        type: string
+                      signature:
+                        description: signature is the signature of a platform key
+                          over the fields above.
+                        format: byte
+                        maxLength: 88
+                        type: string
+                      version:
+                        description: version is the format version of the signed content.
+                        format: int32
+                        type: integer
+                    required:
+                    - algorithm
+                    - anchor
+                    - identityHash
+                    - signature
+                    - version
+                    type: object
+                  hash:
+                    description: |-
+                      hash joins an existing identity instead of creating one.
+                      The holder serves the identity once a statement of the identity names it.
+                      It cannot be changed.
+                    pattern: ^[0-9a-f]{64}$
+                    type: string
+                  masterKey:
+                    description: |-
+                      masterKey creates an identity whose master private key is kept outside of kcp.
+                      No secret is created; statements and proofs are signed outside
+                      and handed in through statement and possessionProof.
+                      It cannot be changed.
+                    format: byte
+                    maxLength: 44
+                    type: string
+                  members:
+                    description: |-
+                      members lists every holder that may serve the identity without having the master key.
+                      A holder that has the master key signs a statement when this list changes.
+                    items:
+                      description: HolderReference names an object that holds an identity
+                        by its location.
+                      properties:
+                        cluster:
+                          description: |-
+                            cluster is the name of the logical cluster the holder lives in.
+                            It is the name, not a workspace path.
+                          maxLength: 253
+                          minLength: 1
+                          type: string
+                        group:
+                          description: group is the API group of the holder.
+                          maxLength: 253
+                          type: string
+                        name:
+                          description: name is the name of the holder.
+                          maxLength: 253
+                          minLength: 1
+                          type: string
+                        resource:
+                          description: resource is the resource of the holder, for
+                            example apiexports.
+                          maxLength: 253
+                          minLength: 1
+                          type: string
+                      required:
+                      - cluster
+                      - name
+                      - resource
+                      type: object
+                    maxItems: 32
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  possessionProof:
+                    description: possessionProof is a possession proof for this holder
+                      that was signed outside of kcp.
+                    properties:
+                      signature:
+                        description: |-
+                          signature is the signature of the current master key
+                          over the identity hash and the location of the holder.
+                        format: byte
+                        maxLength: 88
+                        type: string
+                    required:
+                    - signature
+                    type: object
+                  recovery:
+                    description: recovery is a recovery of the identity signed by
+                      a platform key.
+                    properties:
+                      algorithm:
+                        description: algorithm names the signature and digest algorithms.
+                        maxLength: 64
+                        type: string
+                      counter:
+                        description: counter orders the recoveries of an identity.
+                          The highest counter wins.
+                        format: int64
+                        minimum: 1
+                        type: integer
+                      identityHash:
+                        description: identityHash is the identity the recovery is
+                          about.
+                        maxLength: 64
+                        type: string
+                      masterKey:
+                        description: |-
+                          masterKey is the public key that is master key from here on.
+                          It must never have been a master key of the identity before.
+                        format: byte
+                        maxLength: 44
+                        type: string
+                      members:
+                        description: members lists every holder that may serve the
+                          identity without having the master key.
+                        items:
+                          description: HolderReference names an object that holds
+                            an identity by its location.
+                          properties:
+                            cluster:
+                              description: |-
+                                cluster is the name of the logical cluster the holder lives in.
+                                It is the name, not a workspace path.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                            group:
+                              description: group is the API group of the holder.
+                              maxLength: 253
+                              type: string
+                            name:
+                              description: name is the name of the holder.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                            resource:
+                              description: resource is the resource of the holder,
+                                for example apiexports.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                          required:
+                          - cluster
+                          - name
+                          - resource
+                          type: object
+                        maxItems: 32
+                        type: array
+                        x-kubernetes-list-type: atomic
+                      signature:
+                        description: signature is the signature of a platform key
+                          over the fields above.
+                        format: byte
+                        maxLength: 88
+                        type: string
+                      version:
+                        description: version is the format version of the signed content.
+                        format: int32
+                        type: integer
+                    required:
+                    - algorithm
+                    - counter
+                    - identityHash
+                    - masterKey
+                    - signature
+                    - version
+                    type: object
                   secretRef:
                     description: secretRef is a reference to a secret that contains
                       the API identity in the 'key' file.
@@ -82,7 +267,166 @@ spec:
                         type: string
                     type: object
                     x-kubernetes-map-type: atomic
+                  statement:
+                    description: statement is a statement that was signed outside
+                      of kcp.
+                    properties:
+                      algorithm:
+                        description: algorithm names the signature and digest algorithms.
+                        maxLength: 64
+                        type: string
+                      generation:
+                        description: |-
+                          generation orders the statements of an identity.
+                          A statement with a higher generation replaces one with a lower.
+                        format: int64
+                        minimum: 1
+                        type: integer
+                      identityHash:
+                        description: identityHash is the identity the statement is
+                          about.
+                        maxLength: 64
+                        type: string
+                      masterKey:
+                        description: masterKey is the public key that signed the statement.
+                        format: byte
+                        maxLength: 44
+                        type: string
+                      members:
+                        description: members lists every holder that may serve the
+                          identity without having the master key.
+                        items:
+                          description: HolderReference names an object that holds
+                            an identity by its location.
+                          properties:
+                            cluster:
+                              description: |-
+                                cluster is the name of the logical cluster the holder lives in.
+                                It is the name, not a workspace path.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                            group:
+                              description: group is the API group of the holder.
+                              maxLength: 253
+                              type: string
+                            name:
+                              description: name is the name of the holder.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                            resource:
+                              description: resource is the resource of the holder,
+                                for example apiexports.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                          required:
+                          - cluster
+                          - name
+                          - resource
+                          type: object
+                        maxItems: 32
+                        type: array
+                        x-kubernetes-list-type: atomic
+                      nextMasterKey:
+                        description: 'nextMasterKey is set on a transition: the public
+                          key that is master key from here on.'
+                        format: byte
+                        maxLength: 44
+                        type: string
+                      nextMasterProof:
+                        description: nextMasterProof is the signature of the next
+                          master key over identity hash and generation.
+                        format: byte
+                        maxLength: 88
+                        type: string
+                      signature:
+                        description: signature is the signature of masterKey over
+                          the fields above.
+                        format: byte
+                        maxLength: 88
+                        type: string
+                      version:
+                        description: version is the format version of the signed content.
+                        format: int32
+                        type: integer
+                    required:
+                    - algorithm
+                    - generation
+                    - identityHash
+                    - masterKey
+                    - signature
+                    - version
+                    type: object
+                  successor:
+                    description: successor hands the identity to the master key of
+                      another holder.
+                    properties:
+                      generation:
+                        description: generation is the generation of the transition
+                          the proof was made for.
+                        format: int64
+                        minimum: 1
+                        type: integer
+                      masterKey:
+                        description: masterKey is the public key that is offered as
+                          the next master key.
+                        format: byte
+                        maxLength: 44
+                        type: string
+                      proof:
+                        description: proof is the signature of masterKey over identity
+                          hash and generation.
+                        format: byte
+                        maxLength: 88
+                        type: string
+                      reference:
+                        description: reference is the location of the successor.
+                        properties:
+                          cluster:
+                            description: |-
+                              cluster is the name of the logical cluster the holder lives in.
+                              It is the name, not a workspace path.
+                            maxLength: 253
+                            minLength: 1
+                            type: string
+                          group:
+                            description: group is the API group of the holder.
+                            maxLength: 253
+                            type: string
+                          name:
+                            description: name is the name of the holder.
+                            maxLength: 253
+                            minLength: 1
+                            type: string
+                          resource:
+                            description: resource is the resource of the holder, for
+                              example apiexports.
+                            maxLength: 253
+                            minLength: 1
+                            type: string
+                        required:
+                        - cluster
+                        - name
+                        - resource
+                        type: object
+                    required:
+                    - generation
+                    - masterKey
+                    - proof
+                    - reference
+                    type: object
                 type: object
+                x-kubernetes-validations:
+                - message: hash and masterKey are mutually exclusive
+                  rule: '!has(self.hash) || !has(self.masterKey)'
+                - message: hash is immutable
+                  rule: has(self.hash) == has(oldSelf.hash) && (!has(self.hash) ||
+                    self.hash == oldSelf.hash)
+                - message: masterKey is immutable
+                  rule: has(self.masterKey) == has(oldSelf.masterKey) && (!has(self.masterKey)
+                    || self.masterKey == oldSelf.masterKey)
               labelSelector:
                 description: LabelSelector is used to filter which resources should
                   be published
@@ -207,6 +551,478 @@ spec:
                   - type
                   type: object
                 type: array
+              identity:
+                description: |-
+                  identity is the signed state of the API identity as this ClusterCachedResource knows it.
+                  It is set with the IdentityStatements feature gate only.
+                properties:
+                  anchor:
+                    description: |-
+                      anchor is the key the chain of the identity starts from:
+                      its first master public key, or the master key of the recovery.
+                    format: byte
+                    maxLength: 44
+                    type: string
+                  certification:
+                    description: certification binds the hash of an identity that
+                      predates signed identities to the anchor.
+                    properties:
+                      algorithm:
+                        description: algorithm names the signature and digest algorithms.
+                        maxLength: 64
+                        type: string
+                      anchor:
+                        description: anchor is the first master public key of the
+                          identity.
+                        format: byte
+                        maxLength: 44
+                        type: string
+                      identityHash:
+                        description: identityHash is the identity the certification
+                          is about.
+                        maxLength: 64
+                        type: string
+                      signature:
+                        description: signature is the signature of a platform key
+                          over the fields above.
+                        format: byte
+                        maxLength: 88
+                        type: string
+                      version:
+                        description: version is the format version of the signed content.
+                        format: int32
+                        type: integer
+                    required:
+                    - algorithm
+                    - anchor
+                    - identityHash
+                    - signature
+                    - version
+                    type: object
+                  chain:
+                    description: chain holds the master key transitions in order.
+                    items:
+                      description: |-
+                        Statement is signed by the master key of an identity.
+                        It names every holder that may serve the identity
+                        and, on a transition, the next master key.
+                      properties:
+                        algorithm:
+                          description: algorithm names the signature and digest algorithms.
+                          maxLength: 64
+                          type: string
+                        generation:
+                          description: |-
+                            generation orders the statements of an identity.
+                            A statement with a higher generation replaces one with a lower.
+                          format: int64
+                          minimum: 1
+                          type: integer
+                        identityHash:
+                          description: identityHash is the identity the statement
+                            is about.
+                          maxLength: 64
+                          type: string
+                        masterKey:
+                          description: masterKey is the public key that signed the
+                            statement.
+                          format: byte
+                          maxLength: 44
+                          type: string
+                        members:
+                          description: members lists every holder that may serve the
+                            identity without having the master key.
+                          items:
+                            description: HolderReference names an object that holds
+                              an identity by its location.
+                            properties:
+                              cluster:
+                                description: |-
+                                  cluster is the name of the logical cluster the holder lives in.
+                                  It is the name, not a workspace path.
+                                maxLength: 253
+                                minLength: 1
+                                type: string
+                              group:
+                                description: group is the API group of the holder.
+                                maxLength: 253
+                                type: string
+                              name:
+                                description: name is the name of the holder.
+                                maxLength: 253
+                                minLength: 1
+                                type: string
+                              resource:
+                                description: resource is the resource of the holder,
+                                  for example apiexports.
+                                maxLength: 253
+                                minLength: 1
+                                type: string
+                            required:
+                            - cluster
+                            - name
+                            - resource
+                            type: object
+                          maxItems: 32
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        nextMasterKey:
+                          description: 'nextMasterKey is set on a transition: the
+                            public key that is master key from here on.'
+                          format: byte
+                          maxLength: 44
+                          type: string
+                        nextMasterProof:
+                          description: nextMasterProof is the signature of the next
+                            master key over identity hash and generation.
+                          format: byte
+                          maxLength: 88
+                          type: string
+                        signature:
+                          description: signature is the signature of masterKey over
+                            the fields above.
+                          format: byte
+                          maxLength: 88
+                          type: string
+                        version:
+                          description: version is the format version of the signed
+                            content.
+                          format: int32
+                          type: integer
+                      required:
+                      - algorithm
+                      - generation
+                      - identityHash
+                      - masterKey
+                      - signature
+                      - version
+                      type: object
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  current:
+                    description: current is the statement in force, unless that is
+                      the last transition.
+                    properties:
+                      algorithm:
+                        description: algorithm names the signature and digest algorithms.
+                        maxLength: 64
+                        type: string
+                      generation:
+                        description: |-
+                          generation orders the statements of an identity.
+                          A statement with a higher generation replaces one with a lower.
+                        format: int64
+                        minimum: 1
+                        type: integer
+                      identityHash:
+                        description: identityHash is the identity the statement is
+                          about.
+                        maxLength: 64
+                        type: string
+                      masterKey:
+                        description: masterKey is the public key that signed the statement.
+                        format: byte
+                        maxLength: 44
+                        type: string
+                      members:
+                        description: members lists every holder that may serve the
+                          identity without having the master key.
+                        items:
+                          description: HolderReference names an object that holds
+                            an identity by its location.
+                          properties:
+                            cluster:
+                              description: |-
+                                cluster is the name of the logical cluster the holder lives in.
+                                It is the name, not a workspace path.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                            group:
+                              description: group is the API group of the holder.
+                              maxLength: 253
+                              type: string
+                            name:
+                              description: name is the name of the holder.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                            resource:
+                              description: resource is the resource of the holder,
+                                for example apiexports.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                          required:
+                          - cluster
+                          - name
+                          - resource
+                          type: object
+                        maxItems: 32
+                        type: array
+                        x-kubernetes-list-type: atomic
+                      nextMasterKey:
+                        description: 'nextMasterKey is set on a transition: the public
+                          key that is master key from here on.'
+                        format: byte
+                        maxLength: 44
+                        type: string
+                      nextMasterProof:
+                        description: nextMasterProof is the signature of the next
+                          master key over identity hash and generation.
+                        format: byte
+                        maxLength: 88
+                        type: string
+                      signature:
+                        description: signature is the signature of masterKey over
+                          the fields above.
+                        format: byte
+                        maxLength: 88
+                        type: string
+                      version:
+                        description: version is the format version of the signed content.
+                        format: int32
+                        type: integer
+                    required:
+                    - algorithm
+                    - generation
+                    - identityHash
+                    - masterKey
+                    - signature
+                    - version
+                    type: object
+                  evidence:
+                    description: evidence holds the statements that prove a fork or
+                      a conflict.
+                    items:
+                      description: |-
+                        Statement is signed by the master key of an identity.
+                        It names every holder that may serve the identity
+                        and, on a transition, the next master key.
+                      properties:
+                        algorithm:
+                          description: algorithm names the signature and digest algorithms.
+                          maxLength: 64
+                          type: string
+                        generation:
+                          description: |-
+                            generation orders the statements of an identity.
+                            A statement with a higher generation replaces one with a lower.
+                          format: int64
+                          minimum: 1
+                          type: integer
+                        identityHash:
+                          description: identityHash is the identity the statement
+                            is about.
+                          maxLength: 64
+                          type: string
+                        masterKey:
+                          description: masterKey is the public key that signed the
+                            statement.
+                          format: byte
+                          maxLength: 44
+                          type: string
+                        members:
+                          description: members lists every holder that may serve the
+                            identity without having the master key.
+                          items:
+                            description: HolderReference names an object that holds
+                              an identity by its location.
+                            properties:
+                              cluster:
+                                description: |-
+                                  cluster is the name of the logical cluster the holder lives in.
+                                  It is the name, not a workspace path.
+                                maxLength: 253
+                                minLength: 1
+                                type: string
+                              group:
+                                description: group is the API group of the holder.
+                                maxLength: 253
+                                type: string
+                              name:
+                                description: name is the name of the holder.
+                                maxLength: 253
+                                minLength: 1
+                                type: string
+                              resource:
+                                description: resource is the resource of the holder,
+                                  for example apiexports.
+                                maxLength: 253
+                                minLength: 1
+                                type: string
+                            required:
+                            - cluster
+                            - name
+                            - resource
+                            type: object
+                          maxItems: 32
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        nextMasterKey:
+                          description: 'nextMasterKey is set on a transition: the
+                            public key that is master key from here on.'
+                          format: byte
+                          maxLength: 44
+                          type: string
+                        nextMasterProof:
+                          description: nextMasterProof is the signature of the next
+                            master key over identity hash and generation.
+                          format: byte
+                          maxLength: 88
+                          type: string
+                        signature:
+                          description: signature is the signature of masterKey over
+                            the fields above.
+                          format: byte
+                          maxLength: 88
+                          type: string
+                        version:
+                          description: version is the format version of the signed
+                            content.
+                          format: int32
+                          type: integer
+                      required:
+                      - algorithm
+                      - generation
+                      - identityHash
+                      - masterKey
+                      - signature
+                      - version
+                      type: object
+                    maxItems: 2
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  keyOffer:
+                    description: |-
+                      keyOffer is a master key in the secret of this holder that is ready to take over the identity.
+                      A successor is named with the offer read in the workspace of this holder.
+                    properties:
+                      generation:
+                        description: generation is the generation of the transition
+                          the proof was made for.
+                        format: int64
+                        minimum: 1
+                        type: integer
+                      masterKey:
+                        description: masterKey is the public key that is offered as
+                          the next master key.
+                        format: byte
+                        maxLength: 44
+                        type: string
+                      proof:
+                        description: proof is the signature of masterKey over identity
+                          hash and generation.
+                        format: byte
+                        maxLength: 88
+                        type: string
+                    required:
+                    - generation
+                    - masterKey
+                    - proof
+                    type: object
+                  membersDigest:
+                    description: membersDigest is the digest of the spec.identity.members
+                      this holder acted on last.
+                    maxLength: 64
+                    type: string
+                  possessionProof:
+                    description: possessionProof shows that this holder has the current
+                      master key.
+                    properties:
+                      signature:
+                        description: |-
+                          signature is the signature of the current master key
+                          over the identity hash and the location of the holder.
+                        format: byte
+                        maxLength: 88
+                        type: string
+                    required:
+                    - signature
+                    type: object
+                  recovery:
+                    description: recovery is the platform recovery the anchor comes
+                      from.
+                    properties:
+                      algorithm:
+                        description: algorithm names the signature and digest algorithms.
+                        maxLength: 64
+                        type: string
+                      counter:
+                        description: counter orders the recoveries of an identity.
+                          The highest counter wins.
+                        format: int64
+                        minimum: 1
+                        type: integer
+                      identityHash:
+                        description: identityHash is the identity the recovery is
+                          about.
+                        maxLength: 64
+                        type: string
+                      masterKey:
+                        description: |-
+                          masterKey is the public key that is master key from here on.
+                          It must never have been a master key of the identity before.
+                        format: byte
+                        maxLength: 44
+                        type: string
+                      members:
+                        description: members lists every holder that may serve the
+                          identity without having the master key.
+                        items:
+                          description: HolderReference names an object that holds
+                            an identity by its location.
+                          properties:
+                            cluster:
+                              description: |-
+                                cluster is the name of the logical cluster the holder lives in.
+                                It is the name, not a workspace path.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                            group:
+                              description: group is the API group of the holder.
+                              maxLength: 253
+                              type: string
+                            name:
+                              description: name is the name of the holder.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                            resource:
+                              description: resource is the resource of the holder,
+                                for example apiexports.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                          required:
+                          - cluster
+                          - name
+                          - resource
+                          type: object
+                        maxItems: 32
+                        type: array
+                        x-kubernetes-list-type: atomic
+                      signature:
+                        description: signature is the signature of a platform key
+                          over the fields above.
+                        format: byte
+                        maxLength: 88
+                        type: string
+                      version:
+                        description: version is the format version of the signed content.
+                        format: int32
+                        type: integer
+                    required:
+                    - algorithm
+                    - counter
+                    - identityHash
+                    - masterKey
+                    - signature
+                    - version
+                    type: object
+                type: object
               identityHash:
                 description: IdentityHash is a hash of the identity configuration
                 type: string

@@ -30,6 +30,7 @@ import (
 	v1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	cachev1alpha1 "github.com/kcp-dev/sdk/apis/cache/v1alpha1"
 	corev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	migrationv1alpha1 "github.com/kcp-dev/sdk/apis/migration/v1alpha1"
 	tenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
@@ -40,6 +41,7 @@ import (
 	applyconfigurationcachev1alpha1 "github.com/kcp-dev/sdk/client/applyconfiguration/cache/v1alpha1"
 	applyconfigurationconditionsv1alpha1 "github.com/kcp-dev/sdk/client/applyconfiguration/conditions/v1alpha1"
 	applyconfigurationcorev1alpha1 "github.com/kcp-dev/sdk/client/applyconfiguration/core/v1alpha1"
+	applyconfigurationidentityv1alpha1 "github.com/kcp-dev/sdk/client/applyconfiguration/identity/v1alpha1"
 	internal "github.com/kcp-dev/sdk/client/applyconfiguration/internal"
 	applyconfigurationmetav1 "github.com/kcp-dev/sdk/client/applyconfiguration/meta/v1"
 	applyconfigurationmigrationv1alpha1 "github.com/kcp-dev/sdk/client/applyconfiguration/migration/v1alpha1"
@@ -218,6 +220,26 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &applyconfigurationcorev1alpha1.ShardSpecApplyConfiguration{}
 	case corev1alpha1.SchemeGroupVersion.WithKind("ShardStatus"):
 		return &applyconfigurationcorev1alpha1.ShardStatusApplyConfiguration{}
+
+		// Group=identity, Version=v1alpha1
+	case identityv1alpha1.SchemeGroupVersion.WithKind("Certification"):
+		return &applyconfigurationidentityv1alpha1.CertificationApplyConfiguration{}
+	case identityv1alpha1.SchemeGroupVersion.WithKind("HolderReference"):
+		return &applyconfigurationidentityv1alpha1.HolderReferenceApplyConfiguration{}
+	case identityv1alpha1.SchemeGroupVersion.WithKind("HolderSpec"):
+		return &applyconfigurationidentityv1alpha1.HolderSpecApplyConfiguration{}
+	case identityv1alpha1.SchemeGroupVersion.WithKind("HolderStatus"):
+		return &applyconfigurationidentityv1alpha1.HolderStatusApplyConfiguration{}
+	case identityv1alpha1.SchemeGroupVersion.WithKind("KeyOffer"):
+		return &applyconfigurationidentityv1alpha1.KeyOfferApplyConfiguration{}
+	case identityv1alpha1.SchemeGroupVersion.WithKind("PossessionProof"):
+		return &applyconfigurationidentityv1alpha1.PossessionProofApplyConfiguration{}
+	case identityv1alpha1.SchemeGroupVersion.WithKind("Recovery"):
+		return &applyconfigurationidentityv1alpha1.RecoveryApplyConfiguration{}
+	case identityv1alpha1.SchemeGroupVersion.WithKind("Statement"):
+		return &applyconfigurationidentityv1alpha1.StatementApplyConfiguration{}
+	case identityv1alpha1.SchemeGroupVersion.WithKind("Successor"):
+		return &applyconfigurationidentityv1alpha1.SuccessorApplyConfiguration{}
 
 		// Group=meta.k8s.io, Version=v1
 	case v1.SchemeGroupVersion.WithKind("Condition"):

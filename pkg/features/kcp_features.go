@@ -65,6 +65,13 @@ const (
 	// alpha: v0.1
 	// Enables migrating logical clusters between shards.
 	LogicalClusterMigration featuregate.Feature = "LogicalClusterMigration"
+
+	// owner: @ntnn
+	// alpha: v0.1
+	// Enables API identities whose hash stays fixed while a master key behind it is replaced:
+	// the master key signs which holders may serve the identity.
+	// Must be set equally on every shard.
+	IdentityStatements featuregate.Feature = "IdentityStatements"
 )
 
 // Re-export upstream feature gates used by kcp server logic so callers import
@@ -159,6 +166,9 @@ var defaultVersionedGenericControlPlaneFeatureGates = map[featuregate.Feature]fe
 		{Version: version.MustParse("1.32"), Default: false, PreRelease: featuregate.Alpha},
 	},
 	LogicalClusterMigration: {
+		{Version: version.MustParse("1.32"), Default: false, PreRelease: featuregate.Alpha},
+	},
+	IdentityStatements: {
 		{Version: version.MustParse("1.32"), Default: false, PreRelease: featuregate.Alpha},
 	},
 	// StorageVersionAPI mirrors the upstream k8s gate; kcp keeps it Alpha/off-by-default.

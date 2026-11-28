@@ -20,6 +20,8 @@ package v1alpha1
 
 import (
 	v1 "k8s.io/api/core/v1"
+
+	identityv1alpha1 "github.com/kcp-dev/sdk/client/applyconfiguration/identity/v1alpha1"
 )
 
 // IdentityApplyConfiguration represents a declarative configuration of the Identity type for use
@@ -30,6 +32,8 @@ import (
 type IdentityApplyConfiguration struct {
 	// secretRef is a reference to a secret that contains the API identity in the 'key' file.
 	SecretRef *v1.SecretReference `json:"secretRef,omitempty"`
+	// The fields below are used with the IdentityStatements feature gate only.
+	identityv1alpha1.HolderSpecApplyConfiguration `json:""`
 }
 
 // IdentityApplyConfiguration constructs a declarative configuration of the Identity type for use with
@@ -43,5 +47,76 @@ func Identity() *IdentityApplyConfiguration {
 // If called multiple times, the SecretRef field is set to the value of the last call.
 func (b *IdentityApplyConfiguration) WithSecretRef(value v1.SecretReference) *IdentityApplyConfiguration {
 	b.SecretRef = &value
+	return b
+}
+
+// WithHash sets the Hash field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Hash field is set to the value of the last call.
+func (b *IdentityApplyConfiguration) WithHash(value string) *IdentityApplyConfiguration {
+	b.HolderSpecApplyConfiguration.Hash = &value
+	return b
+}
+
+// WithMasterKey adds the given value to the MasterKey field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the MasterKey field.
+func (b *IdentityApplyConfiguration) WithMasterKey(values ...byte) *IdentityApplyConfiguration {
+	for i := range values {
+		b.HolderSpecApplyConfiguration.MasterKey = append(b.HolderSpecApplyConfiguration.MasterKey, values[i])
+	}
+	return b
+}
+
+// WithMembers adds the given value to the Members field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Members field.
+func (b *IdentityApplyConfiguration) WithMembers(values ...*identityv1alpha1.HolderReferenceApplyConfiguration) *IdentityApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithMembers")
+		}
+		b.HolderSpecApplyConfiguration.Members = append(b.HolderSpecApplyConfiguration.Members, *values[i])
+	}
+	return b
+}
+
+// WithSuccessor sets the Successor field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Successor field is set to the value of the last call.
+func (b *IdentityApplyConfiguration) WithSuccessor(value *identityv1alpha1.SuccessorApplyConfiguration) *IdentityApplyConfiguration {
+	b.HolderSpecApplyConfiguration.Successor = value
+	return b
+}
+
+// WithStatement sets the Statement field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Statement field is set to the value of the last call.
+func (b *IdentityApplyConfiguration) WithStatement(value *identityv1alpha1.StatementApplyConfiguration) *IdentityApplyConfiguration {
+	b.HolderSpecApplyConfiguration.Statement = value
+	return b
+}
+
+// WithPossessionProof sets the PossessionProof field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the PossessionProof field is set to the value of the last call.
+func (b *IdentityApplyConfiguration) WithPossessionProof(value *identityv1alpha1.PossessionProofApplyConfiguration) *IdentityApplyConfiguration {
+	b.HolderSpecApplyConfiguration.PossessionProof = value
+	return b
+}
+
+// WithCertification sets the Certification field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Certification field is set to the value of the last call.
+func (b *IdentityApplyConfiguration) WithCertification(value *identityv1alpha1.CertificationApplyConfiguration) *IdentityApplyConfiguration {
+	b.HolderSpecApplyConfiguration.Certification = value
+	return b
+}
+
+// WithRecovery sets the Recovery field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Recovery field is set to the value of the last call.
+func (b *IdentityApplyConfiguration) WithRecovery(value *identityv1alpha1.RecoveryApplyConfiguration) *IdentityApplyConfiguration {
+	b.HolderSpecApplyConfiguration.Recovery = value
 	return b
 }

@@ -21,15 +21,22 @@ import (
 	"fmt"
 	"strings"
 
+	"k8s.io/apimachinery/pkg/api/equality"
 	kubeconversion "k8s.io/apimachinery/pkg/conversion"
 
 	apisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 )
 
 const (
 	ResourceSchemasAnnotation          = "apis.v1alpha2.kcp.io/resource-schemas"
 	PermissionClaimsAnnotation         = "apis.v1alpha2.kcp.io/permission-claims"
 	PermissionClaimsV1Alpha1Annotation = "apis.v1alpha2.kcp.io/v1alpha1-permission-claims"
+
+	// IdentityAnnotation retains the fields of spec.identity that v1alpha1 does not have.
+	IdentityAnnotation = "apis.v1alpha2.kcp.io/identity"
+	// StatusIdentityAnnotation retains status.identity, which v1alpha1 does not have.
+	StatusIdentityAnnotation = "apis.v1alpha2.kcp.io/status-identity"
 )
 
 // v1alpha2 -> v1alpha1 conversions.
@@ -67,6 +74,27 @@ func Convert_v1alpha2_APIExport_To_v1alpha1_APIExport(in *APIExport, out *apisv1
 			out.Annotations = map[string]string{}
 		}
 		out.Annotations[PermissionClaimsAnnotation] = string(encoded)
+	}
+
+	if in.Spec.Identity != nil && !equality.Semantic.DeepEqual(in.Spec.Identity.HolderSpec, identityv1alpha1.HolderSpec{}) {
+		encoded, err := json.Marshal(in.Spec.Identity.HolderSpec)
+		if err != nil {
+			return fmt.Errorf("failed to encode identity as JSON: %w", err)
+		}
+		if out.Annotations == nil {
+			out.Annotations = map[string]string{}
+		}
+		out.Annotations[IdentityAnnotation] = string(encoded)
+	}
+	if in.Status.Identity != nil {
+		encoded, err := json.Marshal(in.Status.Identity)
+		if err != nil {
+			return fmt.Errorf("failed to encode identity status as JSON: %w", err)
+		}
+		if out.Annotations == nil {
+			out.Annotations = map[string]string{}
+		}
+		out.Annotations[StatusIdentityAnnotation] = string(encoded)
 	}
 
 	if err := Convert_v1alpha2_APIExportSpec_To_v1alpha1_APIExportSpec(&in.Spec, &out.Spec, s); err != nil {
@@ -269,6 +297,38 @@ func Convert_v1alpha1_APIExport_To_v1alpha2_APIExport(in *apisv1alpha1.APIExport
 		}
 	}
 
+	if encoded, ok := in.Annotations[IdentityAnnotation]; ok {
+		holderSpec := identityv1alpha1.HolderSpec{}
+		if err := json.Unmarshal([]byte(encoded), &holderSpec); err != nil {
+			return fmt.Errorf("failed to decode identity from JSON: %w", err)
+		}
+		if out.Spec.Identity == nil {
+			out.Spec.Identity = &Identity{}
+		}
+		out.Spec.Identity.HolderSpec = holderSpec
+
+		delete(out.Annotations, IdentityAnnotation)
+		if len(out.Annotations) == 0 {
+			out.Annotations = nil
+		}
+	}
+
+	// Anyone who may write the object may write this annotation.
+	// It becomes status only, and status is taken from the stored object
+	// on every write that does not go through the status subresource.
+	if encoded, ok := in.Annotations[StatusIdentityAnnotation]; ok {
+		holderStatus := &identityv1alpha1.HolderStatus{}
+		if err := json.Unmarshal([]byte(encoded), holderStatus); err != nil {
+			return fmt.Errorf("failed to decode identity status from JSON: %w", err)
+		}
+		out.Status.Identity = holderStatus
+
+		delete(out.Annotations, StatusIdentityAnnotation)
+		if len(out.Annotations) == 0 {
+			out.Annotations = nil
+		}
+	}
+
 	return nil
 }
 
@@ -377,4 +437,16 @@ func Convert_v1alpha1_LatestResourceSchema_To_v1alpha2_ResourceSchema(in []strin
 // PermissionClaims. Fields "All", "ResourceSelector", and "Verbs" are stored in relevant annotations.
 func Convert_v1alpha1_PermissionClaim_To_v1alpha2_PermissionClaim(in *apisv1alpha1.PermissionClaim, out *PermissionClaim, s kubeconversion.Scope) error {
 	return autoConvert_v1alpha1_PermissionClaim_To_v1alpha2_PermissionClaim(in, out, s)
+}
+
+// Convert_v1alpha2_Identity_To_v1alpha1_Identity drops everything but the secret reference.
+// To have a full, lossless conversion, use Convert_v1alpha2_APIExport_To_v1alpha1_APIExport instead.
+func Convert_v1alpha2_Identity_To_v1alpha1_Identity(in *Identity, out *apisv1alpha1.Identity, s kubeconversion.Scope) error {
+	return autoConvert_v1alpha2_Identity_To_v1alpha1_Identity(in, out, s)
+}
+
+// Convert_v1alpha2_APIExportStatus_To_v1alpha1_APIExportStatus drops status.identity.
+// To have a full, lossless conversion, use Convert_v1alpha2_APIExport_To_v1alpha1_APIExport instead.
+func Convert_v1alpha2_APIExportStatus_To_v1alpha1_APIExportStatus(in *APIExportStatus, out *apisv1alpha1.APIExportStatus, s kubeconversion.Scope) error {
+	return autoConvert_v1alpha2_APIExportStatus_To_v1alpha1_APIExportStatus(in, out, s)
 }
