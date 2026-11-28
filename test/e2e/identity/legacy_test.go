@@ -30,6 +30,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/rest"
@@ -281,4 +282,157 @@ func inceptionNaming(t *testing.T, member identityv1alpha1.HolderReference) iden
 		NextKeyDigests: []string{identity.KeyDigest(next)},
 		Members:        []identity.HolderReference{identity.ReferenceFromAPI(member)},
 	})
+}
+
+// TestLegacyUpgrade covers F15, F23, S3 and A4: identities created without the gate
+// keep their hash and their instances when the gate is enabled; a copy of the legacy
+// secret makes a member until the owner revokes the shared secret; and a competing
+// event signed with the next key the legacy secret derives forks the identity, which a
+// recovery restores.
+//
+//nolint:paralleltest // sets an environment variable, see newRestartable.
+func TestLegacyUpgrade(t *testing.T) {
+	framework.Suite(t, framework.SerialSuite)
+
+	file := filepath.Join(t.TempDir(), "identity-platform-log.json")
+	server := newRestartable(t)
+
+	t.Log("Without the gate: two exports with one key, bindings and instances")
+	c := server.start(gateOff)
+	owner, ownerWS := c.newWorkspaceOn(t)
+	sibling, siblingWS := c.newWorkspaceOn(t)
+	leaked, leakedWS := c.newWorkspaceOn(t)
+	late := c.newWorkspace(t)
+	consumers := [2]logicalcluster.Path{c.newWorkspace(t), c.newWorkspace(t)}
+
+	for _, path := range []logicalcluster.Path{owner, sibling, leaked, late} {
+		c.installSchema(t, path)
+	}
+	c.createExport(t, owner, "cowboys", nil)
+	before := c.export(t, owner, "cowboys", identityValid)
+	hash := before.Status.IdentityHash
+	require.Nil(t, before.Status.Identity)
+	// The key of the secret the controller created is copied, as it is done today.
+	key := string(c.secret(t, owner, "cowboys").Data[apisv1alpha1.SecretKeyAPIExportIdentity])
+	c.createLegacySecret(t, sibling, "cowboys", key)
+	c.createExport(t, sibling, "cowboys", withLegacySecret)
+	require.Equal(t, hash, c.export(t, sibling, "cowboys", identityValid).Status.IdentityHash)
+
+	c.bind(t, consumers[0], owner, "cowboys")
+	c.bind(t, consumers[1], sibling, "cowboys")
+	uids := [2]types.UID{c.createCowboy(t, consumers[0], "luke"), c.createCowboy(t, consumers[1], "lucky")}
+	requireInstances := func(c clients) {
+		t.Helper()
+		c.requireCowboy(t, consumers[0], "luke", uids[0])
+		c.requireCowboy(t, consumers[1], "lucky", uids[1])
+	}
+
+	t.Log("F15: the gate is enabled")
+	c = server.start(gateOn, "--identity-platform-log-file="+file)
+	ownerExport := c.export(t, owner, "cowboys", settledLegacy)
+	siblingExport := c.export(t, sibling, "cowboys", settledLegacy)
+	assert.Equal(t, hash, ownerExport.Status.IdentityHash, "the hash is unchanged")
+	assert.Equal(t, hash, siblingExport.Status.IdentityHash)
+	assert.Equal(t, ownerExport.Status.Identity.Log, siblingExport.Status.Identity.Log, "two exports with one legacy key share one log")
+	require.Len(t, ownerExport.Status.Identity.Log, 1)
+	assert.Equal(t, identity.KindUnverified, stateOf(t, ownerExport).Kind)
+	inception := logOf(ownerExport).Events[0]
+	requireInstances(c)
+	for _, consumer := range consumers {
+		c.binding(t, consumer, "cowboys", pinnedAt(0))
+	}
+	ownerVW := c.virtualWorkspace(t, owner, "cowboys", ownerWS)
+	siblingVW := c.virtualWorkspace(t, sibling, "cowboys", siblingWS)
+	for _, virtualWorkspace := range []func() ([]string, error){
+		func() ([]string, error) { return cowboysThrough(t, ownerVW) },
+		func() ([]string, error) { return cowboysThrough(t, siblingVW) },
+	} {
+		require.EventuallyWithT(t, func(collect *assert.CollectT) {
+			_, err := virtualWorkspace()
+			require.NoError(collect, err)
+		}, wait.ForeverTestTimeout, pollInterval, "both exports serve")
+	}
+
+	t.Log("A4: an export with a leaked copy of the legacy key is a member")
+	c.createLegacySecret(t, leaked, "cowboys", key)
+	c.createExport(t, leaked, "cowboys", withLegacySecret)
+	assert.Equal(t, hash, c.export(t, leaked, "cowboys", settledLegacy).Status.IdentityHash)
+
+	t.Log("F23: the owner names its other export and revokes the shared secret")
+	siblingRef := c.reference(t, sibling, "cowboys")
+	c.update(t, owner, "cowboys", func(export *apisv1alpha2.APIExport) {
+		export.Spec.Identity.Members = []identityv1alpha1.HolderReference{siblingRef}
+		export.Spec.Identity.RevokeSharedSecret = true
+	})
+	revoked := c.export(t, owner, "cowboys", hasEvents(2))
+	assert.Equal(t, hash, revoked.Status.IdentityHash)
+	assert.Empty(t, stateOf(t, revoked).SharedMemberKey)
+	c.export(t, sibling, "cowboys", hasEvents(2))
+	c.export(t, leaked, "cowboys", hasReason(apisv1alpha2.APIExportIdentityValid, identityv1alpha1.NotMemberReason))
+	leakedVW := c.virtualWorkspace(t, leaked, "cowboys", leakedWS)
+	require.Eventually(t, func() bool {
+		_, err := cowboysThrough(t, leakedVW)
+		return err != nil
+	}, wait.ForeverTestTimeout, pollInterval, "the export with the leaked key is not served any more")
+
+	t.Log("S3: a new export with the leaked key is no member")
+	c.createLegacySecret(t, late, "cowboys", key)
+	c.createExport(t, late, "cowboys", withLegacySecret)
+	c.export(t, late, "cowboys", hasReason(apisv1alpha2.APIExportIdentityValid, identityv1alpha1.NotMemberReason))
+	requireInstances(c)
+
+	t.Log("A4: the next key the legacy key derives signs a second event at position 1: a fork")
+	derived, err := identity.DeriveLegacy([]byte(key))
+	require.NoError(t, err)
+	previous, err := identity.Digest(inception)
+	require.NoError(t, err)
+	public, _ := derived.Next.Public().(ed25519.PublicKey)
+	stolenNext, _, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	competing, err := identity.Sign(identity.Event{Rotate: &identity.Rotate{
+		Version:        identity.FormatVersion,
+		Algorithm:      identity.AlgorithmEd25519SHA256,
+		Sequence:       1,
+		Previous:       previous,
+		PublicKey:      public,
+		NextKeyDigests: []string{identity.KeyDigest(stolenNext)},
+		Members:        []identity.HolderReference{identity.ReferenceFromAPI(c.reference(t, leaked, "cowboys"))},
+	}}, derived.Next)
+	require.NoError(t, err)
+	// No user can write a status. The event reaches a holder the way it does for an
+	// attacker that also has write access below the API.
+	c.setLog(t, c.clusterName(t, leaked), "cowboys", []identity.Event{inception, competing})
+	c.export(t, owner, "cowboys", forked)
+	c.export(t, sibling, "cowboys", forked)
+	c.export(t, leaked, "cowboys", hasReason(apisv1alpha2.APIExportIdentityValid, identityv1alpha1.ForkedReason))
+
+	t.Log("A4: a recovery sealed in the platform log restores the owner and its other export")
+	spare := c.export(t, owner, "cowboys", forked).Status.Identity.SuccessorKeyDigest
+	require.NotEmpty(t, spare)
+	recovery := recoveryFor(t, inception, spare, c.reference(t, owner, "cowboys"), siblingRef)
+	platform := newPlatformLog(t)
+	platform.seal(recoverySealFor(t, hash, recovery))
+	platform.write(file)
+	c.update(t, owner, "cowboys", func(export *apisv1alpha2.APIExport) {
+		export.Spec.Identity.Recovery = identity.EventsToAPI([]identity.Event{recovery})
+	})
+	recovered := c.export(t, owner, "cowboys", recoveredWith(t, recovery))
+	assert.Equal(t, hash, recovered.Status.IdentityHash, "the hash is unchanged from before the gate to after the recovery")
+	assert.Equal(t, identity.KindCertified, stateWith(t, recovered, platform).Kind, "the recovery confirms the chain below it")
+	c.export(t, sibling, "cowboys", recoveredWith(t, recovery))
+	c.export(t, leaked, "cowboys", hasReason(apisv1alpha2.APIExportIdentityValid, identityv1alpha1.NotMemberReason))
+	requireInstances(c)
+	for _, consumer := range consumers {
+		c.binding(t, consumer, "cowboys", pinnedAt(1))
+	}
+}
+
+// stateWith verifies the log in the status of the APIExport against a platform log.
+func stateWith(t *testing.T, export *apisv1alpha2.APIExport, platform *platformLog) identity.State {
+	t.Helper()
+	verified, err := identity.VerifyPlatform(platform.log)
+	require.NoError(t, err)
+	state, err := identity.Verify(export.Status.IdentityHash, logOf(export), verified)
+	require.NoError(t, err)
+	return state
 }
