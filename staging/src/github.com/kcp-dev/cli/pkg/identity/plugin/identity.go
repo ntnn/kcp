@@ -95,6 +95,22 @@ func printReference(reference identity.HolderReference) string {
 	return fmt.Sprintf("%s.%s %s|%s", reference.Resource, reference.Group, reference.Cluster, reference.Name)
 }
 
+// memberOf tells whether and why the verified log makes the holder a member.
+func memberOf(state identity.State, found *holder) string {
+	if !state.Valid() {
+		return "no, the identity is forked"
+	}
+	if state.Names(found.reference) {
+		return "yes, named in the log"
+	}
+	if proof := found.status.SharedMemberProof; proof != nil {
+		if identity.VerifyShared(state, found.reference, identity.SharedMemberProof{Signature: proof.Signature}) == nil {
+			return "yes, through the shared secret"
+		}
+	}
+	return "no"
+}
+
 // printHolder prints the state of the identity of the holder, verified here
 // from the log in its status: nothing is taken from its conditions.
 func printHolder(out io.Writer, found *holder, platform identity.Platform) error {
@@ -128,7 +144,7 @@ func printHolder(out io.Writer, found *holder, platform identity.Platform) error
 			[2]string{"Position", fmt.Sprint(state.Sequence)},
 			[2]string{"Head", state.Head},
 			[2]string{"Members", printReferences(state.Members)},
-			[2]string{"Member of it", fmt.Sprint(state.Names(found.reference))},
+			[2]string{"Member of it", memberOf(state, found)},
 			[2]string{"Next keys", fmt.Sprint(len(state.NextKeyDigests))},
 		)
 	}

@@ -558,6 +558,17 @@ func TestGet(t *testing.T) {
 	tampered := inception
 	tampered.Signature = bytes.Repeat([]byte{1}, ed25519.SignatureSize)
 
+	// A legacy identity names no member: its holders are members through the key of its secret.
+	sharedInception, err := identity.LegacyInception([]byte("a legacy key"))
+	require.NoError(t, err)
+	legacyKeys, err := identity.DeriveLegacy([]byte("a legacy key"))
+	require.NoError(t, err)
+	sharedHash := "legacy"
+	proof, err := identity.SignSharedMember(sharedHash, reference, legacyKeys.SharedMember)
+	require.NoError(t, err)
+	foreignProof, err := identity.SignSharedMember(sharedHash, exportReference("other", "widgets"), legacyKeys.SharedMember)
+	require.NoError(t, err)
+
 	cases := map[string]struct {
 		mutate   func(*apisv1alpha2.APIExport)
 		expected []string
@@ -570,7 +581,7 @@ func TestGet(t *testing.T) {
 			},
 			expected: []string{
 				hash, "1 events, verifies, valid", "Native", "apiexports.apis.kcp.io provider|widgets",
-				"Member of it:", "true", spare, "IdentityValid:",
+				"yes, named in the log", spare, "IdentityValid:",
 			},
 		},
 		"a log that does not verify is reported, whatever the conditions say": {
@@ -579,6 +590,20 @@ func TestGet(t *testing.T) {
 				export.Status.Conditions = append(export.Status.Conditions, conditionOf("IdentityValid", "True", ""))
 			},
 			expected: []string{"does not verify"},
+		},
+		"a member through the shared secret": {
+			mutate: func(export *apisv1alpha2.APIExport) {
+				withIdentity(sharedHash, "", sharedInception)(export)
+				export.Status.Identity.SharedMemberProof = &identityv1alpha1.SharedMemberProof{Signature: proof.Signature}
+			},
+			expected: []string{"yes, through the shared secret"},
+		},
+		"a shared member proof made for another holder": {
+			mutate: func(export *apisv1alpha2.APIExport) {
+				withIdentity(sharedHash, "", sharedInception)(export)
+				export.Status.Identity.SharedMemberProof = &identityv1alpha1.SharedMemberProof{Signature: foreignProof.Signature}
+			},
+			expected: []string{"Member of it:", "no\n"},
 		},
 		"an identity without a log": {
 			mutate:   withIdentity(hash, ""),
