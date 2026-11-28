@@ -31,7 +31,8 @@ type HolderSpecApplyConfiguration struct {
 	// masterKey creates an identity whose master private key is kept outside of kcp.
 	// No secret is created; statements and proofs are signed outside
 	// and handed in through statement and possessionProof.
-	// It cannot be changed.
+	// The identity hash is its digest and never changes:
+	// a holder whose masterKey is changed afterwards reports an invalid identity.
 	MasterKey []byte `json:"masterKey,omitempty"`
 	// members lists every holder that may serve the identity without having the master key.
 	// A holder that has the master key signs a statement when this list changes.

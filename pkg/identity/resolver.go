@@ -19,6 +19,7 @@ package identity
 import (
 	"cmp"
 	"crypto/ed25519"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -40,10 +41,11 @@ type ListFunc func(identityHash string) ([]Holder, error)
 type Resolver struct {
 	platformKeys []ed25519.PublicKey
 
-	// mu protects kinds and resolutions.
+	// mu protects kinds, resolutions and subscribers.
 	mu          sync.RWMutex
 	kinds       map[string]ListFunc
 	resolutions map[string]cachedResolution
+	subscribers []func(identityHash string)
 }
 
 type cachedResolution struct {
@@ -73,6 +75,30 @@ func (resolver *Resolver) Register(kind string, list ListFunc) {
 
 	resolver.kinds[kind] = list
 	clear(resolver.resolutions)
+}
+
+// Subscribe adds a function that is called with the hash of an identity one of whose holders changed.
+// A controller subscribes to reconcile its holders of that identity.
+func (resolver *Resolver) Subscribe(changed func(identityHash string)) {
+	resolver.mu.Lock()
+	defer resolver.mu.Unlock()
+
+	resolver.subscribers = append(resolver.subscribers, changed)
+}
+
+// Changed tells every subscriber that a holder of the identity changed.
+func (resolver *Resolver) Changed(identityHash string) {
+	if identityHash == "" {
+		return
+	}
+
+	resolver.mu.RLock()
+	subscribers := slices.Clone(resolver.subscribers)
+	resolver.mu.RUnlock()
+
+	for _, changed := range subscribers {
+		changed(identityHash)
+	}
 }
 
 // Resolve returns the verified state of the identity and its holders.
@@ -260,5 +286,21 @@ func IndexedHolders(local, global cache.Indexer, indexName string, adapt func(ob
 			}
 		}
 		return holders, nil
+	}
+}
+
+// ErrNotSynced means the holders of an identity are not all known yet.
+var ErrNotSynced = errors.New("informers of the identity holders are not synced")
+
+// WhenSynced returns a ListFunc that fails with ErrNotSynced until every informer is synced.
+// Judging an identity by a part of its holders could miss a newer statement or a transition.
+func WhenSynced(list ListFunc, synced ...func() bool) ListFunc {
+	return func(identityHash string) ([]Holder, error) {
+		for _, hasSynced := range synced {
+			if !hasSynced() {
+				return nil, ErrNotSynced
+			}
+		}
+		return list(identityHash)
 	}
 }

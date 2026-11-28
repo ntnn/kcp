@@ -51,7 +51,13 @@ func (c *controller) reconcile(ctx context.Context, apiExport *apisv1alpha2.APIE
 	clusterName := logicalcluster.From(apiExport)
 	clusterPath := apiExport.Annotations[core.LogicalClusterPathAnnotationKey]
 
-	if identity.SecretRef == nil {
+	if c.identityStatements() {
+		result, err := c.identityReconciler.Reconcile(ctx, Holder{APIExport: apiExport})
+		if err != nil || result.SpecChanged {
+			// A spec change is recorded first. A future iteration will store the identity in status.
+			return err
+		}
+	} else if identity.SecretRef == nil {
 		c.ensureSecretNamespaceExists(ctx, clusterName)
 
 		// See if the generated secret already exists (for whatever reason)
@@ -87,12 +93,12 @@ func (c *controller) reconcile(ctx context.Context, apiExport *apisv1alpha2.APIE
 
 		// Record the spec change. A future iteration will store the hash in status.
 		return nil
+	} else {
+		// Ref exists - make sure it's valid. A failure is reported on the
+		// IdentityValid condition and is not retried: it is a wrong or missing
+		// secret, and the export is reconciled again when that secret changes.
+		c.reconcileIdentity(ctx, apiExport)
 	}
-
-	// Ref exists - make sure it's valid. A failure is reported on the
-	// IdentityValid condition and is not retried: it is a wrong or missing
-	// secret, and the export is reconciled again when that secret changes.
-	c.reconcileIdentity(ctx, apiExport)
 
 	// Ensure the APIExportEndpointSlice exists
 	if _, ok := apiExport.Annotations[apisv1alpha2.APIExportEndpointSliceSkipAnnotation]; !ok {

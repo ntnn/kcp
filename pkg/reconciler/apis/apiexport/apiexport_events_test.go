@@ -37,6 +37,7 @@ import (
 	apisinformers "github.com/kcp-dev/sdk/client/informers/externalversions/apis/v1alpha1"
 	shardinformers "github.com/kcp-dev/sdk/client/informers/externalversions/core/v1alpha1"
 
+	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/pkg/informer"
 )
 
@@ -58,7 +59,7 @@ func TestDeleteHandlers(t *testing.T) {
 					secrets, shards, slices := &recordingGVREventSource{}, &recordingInformer{}, &recordingInformer{}
 					c, err := NewController(client, factory.Apis().V1alpha2().APIExports(),
 						&recordingSliceInformer{informer: slices}, &recordingShardInformer{informer: shards},
-						nil, kubeFactory.Core().V1().Namespaces(), kubeFactory.Core().V1().Secrets(), secrets, "root")
+						nil, kubeFactory.Core().V1().Namespaces(), kubeFactory.Core().V1().Secrets(), secrets, "root", identity.NewResolver(nil))
 					require.NoError(t, err)
 					t.Cleanup(c.queue.ShutDown)
 					export := &apisv1alpha2.APIExport{ObjectMeta: metav1.ObjectMeta{

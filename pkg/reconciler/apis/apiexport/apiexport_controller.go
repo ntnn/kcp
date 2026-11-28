@@ -47,6 +47,8 @@ import (
 	apisv1alpha2informers "github.com/kcp-dev/sdk/client/informers/externalversions/apis/v1alpha2"
 	corev1alpha1informers "github.com/kcp-dev/sdk/client/informers/externalversions/core/v1alpha1"
 
+	kcpfeatures "github.com/kcp-dev/kcp/pkg/features"
+	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/informer"
 	"github.com/kcp-dev/kcp/pkg/logging"
@@ -77,6 +79,7 @@ func NewController(
 	secretInformer kcpcorev1informers.SecretClusterInformer,
 	secretEvents gvrEventSource,
 	shardName string,
+	resolver *identity.Resolver,
 ) (*controller, error) {
 	c := &controller{
 		queue: workqueue.NewTypedRateLimitingQueueWithConfig(
@@ -139,6 +142,13 @@ func NewController(
 			_, err := kubeClusterClient.Cluster(clusterName).CoreV1().Secrets(secret.Namespace).Create(ctx, secret, metav1.CreateOptions{})
 			return err
 		},
+		updateSecret: func(ctx context.Context, clusterName logicalcluster.Path, secret *corev1.Secret) error {
+			_, err := kubeClusterClient.Cluster(clusterName).CoreV1().Secrets(secret.Namespace).Update(ctx, secret, metav1.UpdateOptions{})
+			return err
+		},
+		identityStatements: func() bool {
+			return kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.IdentityStatements)
+		},
 
 		listShards: func() ([]*corev1alpha1.Shard, error) {
 			return globalShardInformer.Lister().List(labels.Everything())
@@ -148,6 +158,28 @@ func NewController(
 
 		countedAPIExportConditions: make(map[string]map[string]string),
 		readyAPIExports:            make(map[string]struct{}),
+	}
+
+	identityReconciler, err := identity.NewReconciler(identity.ReconcilerOptions{
+		SecretNamespace: c.secretNamespace,
+		GetSecret:       c.getSecret,
+		CreateSecret:    c.createSecret,
+		UpdateSecret:    c.updateSecret,
+		EnsureNamespace: c.ensureSecretNamespaceExists,
+		Holders:         resolver.Holders,
+		PlatformKeys:    resolver.PlatformKeys(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	c.identityReconciler = identityReconciler
+	if c.identityStatements() {
+		// A holder depends on the other holders of its identity, on this shard and on the others.
+		resolver.Subscribe(func(identityHash string) {
+			c.enqueueIdentity(func() ([]*apisv1alpha2.APIExport, error) {
+				return indexers.ByIndex[*apisv1alpha2.APIExport](apiExportInformer.Informer().GetIndexer(), indexers.APIExportByIdentity, identityHash)
+			})
+		})
 	}
 
 	_, _ = apiExportInformer.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
@@ -251,6 +283,11 @@ type controller struct {
 
 	getSecret    func(ctx context.Context, clusterName logicalcluster.Name, ns, name string) (*corev1.Secret, error)
 	createSecret func(ctx context.Context, clusterName logicalcluster.Path, secret *corev1.Secret) error
+	updateSecret func(ctx context.Context, clusterName logicalcluster.Path, secret *corev1.Secret) error
+
+	// identityStatements reports whether the IdentityStatements feature gate is on. A seam for tests.
+	identityStatements func() bool
+	identityReconciler *identity.Reconciler
 
 	listShards func() ([]*corev1alpha1.Shard, error)
 
@@ -291,6 +328,26 @@ func (c *controller) enqueueAllAPIExports(shard *corev1alpha1.Shard) {
 		}
 
 		logging.WithQueueKey(logger, key).V(3).Info("queuing APIExport because Shard changed")
+		c.queue.Add(key)
+	}
+}
+
+// enqueueIdentity enqueues the APIExports of this shard that hold an identity one of whose holders changed.
+func (c *controller) enqueueIdentity(list func() ([]*apisv1alpha2.APIExport, error)) {
+	apiExports, err := list()
+	if err != nil {
+		utilruntime.HandleError(err)
+		return
+	}
+
+	logger := logging.WithReconciler(klog.Background(), ControllerName)
+	for _, apiExport := range apiExports {
+		key, err := kcpcache.DeletionHandlingMetaClusterNamespaceKeyFunc(apiExport)
+		if err != nil {
+			utilruntime.HandleError(err)
+			continue
+		}
+		logging.WithQueueKey(logger, key).V(4).Info("queueing APIExport because a holder of its identity changed")
 		c.queue.Add(key)
 	}
 }

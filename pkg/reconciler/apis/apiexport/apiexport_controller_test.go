@@ -193,7 +193,8 @@ func TestReconcile(t *testing.T) {
 				createNamespace: func(ctx context.Context, clusterName logicalcluster.Path, ns *corev1.Namespace) error {
 					return nil
 				},
-				secretNamespace: "default-ns",
+				secretNamespace:    "default-ns",
+				identityStatements: func() bool { return false },
 				getAPIExportEndpointSlice: func(clusterName logicalcluster.Name, name string) (*apisv1alpha1.APIExportEndpointSlice, error) {
 					if tc.apiExportEndpointSliceNotFound {
 						return nil, apierrors.NewNotFound(corev1.Resource("apiexportendpointslices"), name)

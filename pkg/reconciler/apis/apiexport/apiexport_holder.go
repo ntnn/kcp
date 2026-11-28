@@ -17,14 +17,20 @@ limitations under the License.
 package apiexport
 
 import (
+	"fmt"
+
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/client-go/tools/cache"
 
 	"github.com/kcp-dev/logicalcluster/v3"
 	"github.com/kcp-dev/sdk/apis/apis"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
+	apisv1alpha2informers "github.com/kcp-dev/sdk/client/informers/externalversions/apis/v1alpha2"
 
 	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/kcp/pkg/indexers"
+	"github.com/kcp-dev/kcp/pkg/tombstone"
 )
 
 // holderResource is the resource of an APIExport in a holder reference.
@@ -90,4 +96,53 @@ func (holder Holder) IdentityStatus() *identityv1alpha1.HolderStatus {
 // SetIdentityStatus sets status.identity.
 func (holder Holder) SetIdentityStatus(status *identityv1alpha1.HolderStatus) {
 	holder.Status.Identity = status
+}
+
+// RegisterHolders makes the APIExports of this shard and of the cache server known to the resolver
+// and tells it when one of them changes.
+// It must be called before the informers are started.
+func RegisterHolders(resolver *identity.Resolver, local, global apisv1alpha2informers.APIExportClusterInformer) {
+	for _, informer := range []cache.SharedIndexInformer{local.Informer(), global.Informer()} {
+		indexers.AddIfNotPresentOrDie(informer.GetIndexer(), cache.Indexers{
+			indexers.APIExportByIdentity: indexers.IndexAPIExportByIdentity,
+		})
+		_, _ = informer.AddEventHandler(cache.ResourceEventHandlerFuncs{
+			AddFunc: func(obj any) {
+				resolver.Changed(identityHashOf(obj))
+			},
+			UpdateFunc: func(oldObj, newObj any) {
+				before, after := identityHashOf(oldObj), identityHashOf(newObj)
+				resolver.Changed(after)
+				if before != after {
+					resolver.Changed(before)
+				}
+			},
+			DeleteFunc: func(obj any) {
+				resolver.Changed(identityHashOf(tombstone.Obj[*apisv1alpha2.APIExport](obj)))
+			},
+		})
+	}
+
+	resolver.Register(apis.GroupName+"/"+holderResource, identity.WhenSynced(
+		identity.IndexedHolders(local.Informer().GetIndexer(), global.Informer().GetIndexer(), indexers.APIExportByIdentity, adaptHolder),
+		local.Informer().HasSynced,
+		global.Informer().HasSynced,
+	))
+}
+
+// identityHashOf returns the identity hash of an APIExport from an informer, empty for anything else.
+func identityHashOf(obj any) string {
+	export, ok := obj.(*apisv1alpha2.APIExport)
+	if !ok || export == nil {
+		return ""
+	}
+	return export.Status.IdentityHash
+}
+
+func adaptHolder(obj any) (identity.Holder, error) {
+	export, ok := obj.(*apisv1alpha2.APIExport)
+	if !ok {
+		return nil, fmt.Errorf("obj %T is not an APIExport", obj)
+	}
+	return Holder{APIExport: export}, nil
 }

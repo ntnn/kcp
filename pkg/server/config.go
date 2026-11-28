@@ -78,11 +78,13 @@ import (
 	bootstrappolicy "github.com/kcp-dev/kcp/pkg/authorization/bootstrap"
 	"github.com/kcp-dev/kcp/pkg/contextmanager"
 	kcpfeatures "github.com/kcp-dev/kcp/pkg/features"
+	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/informer"
 	"github.com/kcp-dev/kcp/pkg/logging"
 	"github.com/kcp-dev/kcp/pkg/network"
 	"github.com/kcp-dev/kcp/pkg/objectcount"
+	"github.com/kcp-dev/kcp/pkg/reconciler/apis/apiexport"
 	"github.com/kcp-dev/kcp/pkg/reconciler/dynamicrestmapper"
 	"github.com/kcp-dev/kcp/pkg/reconciler/migration/logicalclustermigration"
 	"github.com/kcp-dev/kcp/pkg/server/aggregatingcrdversiondiscovery"
@@ -159,6 +161,10 @@ type ExtraConfig struct {
 	// this shard, fed by a periodic etcd scan and admission-time deltas. It is
 	// shared between the objectcountlimit admission plugin and the scanner.
 	ObjectCountRegistry *objectcount.Registry
+
+	// IdentityResolver answers which holders may serve an API identity.
+	// It is used with the IdentityStatements feature gate only.
+	IdentityResolver *identity.Resolver
 
 	// URL getters depending on genericspiserver.ExternalAddress which is initialized on server run
 	ShardBaseURL             func() string
@@ -353,6 +359,12 @@ func NewConfig(ctx context.Context, opts kcpserveroptions.CompletedOptions) (*Co
 	c.KcpSharedInformerFactory = kcpinformers.NewSharedInformerFactoryWithOptions(
 		informerKcpClient,
 		resyncPeriod,
+	)
+	c.IdentityResolver = identity.NewResolver(nil)
+	apiexport.RegisterHolders(
+		c.IdentityResolver,
+		c.KcpSharedInformerFactory.Apis().V1alpha2().APIExports(),
+		c.CacheKcpSharedInformerFactory.Apis().V1alpha2().APIExports(),
 	)
 	c.DeepSARClient, err = kcpkubernetesclientset.NewForConfig(authorization.WithDeepSARConfig(rest.CopyConfig(c.GenericConfig.LoopbackClientConfig)))
 	if err != nil {

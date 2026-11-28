@@ -210,7 +210,6 @@ type ResourceSchemaStorageVirtual struct {
 //
 // +kubebuilder:validation:XValidation:rule="!has(self.hash) || !has(self.masterKey)",message="hash and masterKey are mutually exclusive"
 // +kubebuilder:validation:XValidation:rule="has(self.hash) == has(oldSelf.hash) && (!has(self.hash) || self.hash == oldSelf.hash)",message="hash is immutable"
-// +kubebuilder:validation:XValidation:rule="has(self.masterKey) == has(oldSelf.masterKey) && (!has(self.masterKey) || self.masterKey == oldSelf.masterKey)",message="masterKey is immutable"
 type Identity struct {
 	// secretRef is a reference to a secret that contains the API identity in the 'key' file.
 	//

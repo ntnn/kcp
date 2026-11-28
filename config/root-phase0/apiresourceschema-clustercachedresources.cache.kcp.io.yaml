@@ -1,7 +1,7 @@
 apiVersion: apis.kcp.io/v1alpha1
 kind: APIResourceSchema
 metadata:
-  name: v261128-5cf106d42.clustercachedresources.cache.kcp.io
+  name: v261128-c9b97590b.clustercachedresources.cache.kcp.io
 spec:
   group: cache.kcp.io
   names:
@@ -111,7 +111,8 @@ spec:
                     masterKey creates an identity whose master private key is kept outside of kcp.
                     No secret is created; statements and proofs are signed outside
                     and handed in through statement and possessionProof.
-                    It cannot be changed.
+                    The identity hash is its digest and never changes:
+                    a holder whose masterKey is changed afterwards reports an invalid identity.
                   format: byte
                   maxLength: 44
                   type: string
@@ -417,9 +418,6 @@ spec:
               - message: hash is immutable
                 rule: has(self.hash) == has(oldSelf.hash) && (!has(self.hash) || self.hash
                   == oldSelf.hash)
-              - message: masterKey is immutable
-                rule: has(self.masterKey) == has(oldSelf.masterKey) && (!has(self.masterKey)
-                  || self.masterKey == oldSelf.masterKey)
             labelSelector:
               description: LabelSelector is used to filter which resources should
                 be published

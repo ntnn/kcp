@@ -2855,7 +2855,7 @@ func schema_sdk_apis_apis_v1alpha2_Identity(ref common.ReferenceCallback) common
 					},
 					"masterKey": {
 						SchemaProps: spec.SchemaProps{
-							Description: "masterKey creates an identity whose master private key is kept outside of kcp. No secret is created; statements and proofs are signed outside and handed in through statement and possessionProof. It cannot be changed.",
+							Description: "masterKey creates an identity whose master private key is kept outside of kcp. No secret is created; statements and proofs are signed outside and handed in through statement and possessionProof. The identity hash is its digest and never changes: a holder whose masterKey is changed afterwards reports an invalid identity.",
 							Type:        []string{"string"},
 							Format:      "byte",
 						},
@@ -3814,7 +3814,7 @@ func schema_sdk_apis_cache_v1alpha1_Identity(ref common.ReferenceCallback) commo
 					},
 					"masterKey": {
 						SchemaProps: spec.SchemaProps{
-							Description: "masterKey creates an identity whose master private key is kept outside of kcp. No secret is created; statements and proofs are signed outside and handed in through statement and possessionProof. It cannot be changed.",
+							Description: "masterKey creates an identity whose master private key is kept outside of kcp. No secret is created; statements and proofs are signed outside and handed in through statement and possessionProof. The identity hash is its digest and never changes: a holder whose masterKey is changed afterwards reports an invalid identity.",
 							Type:        []string{"string"},
 							Format:      "byte",
 						},
@@ -4664,7 +4664,7 @@ func schema_sdk_apis_identity_v1alpha1_HolderSpec(ref common.ReferenceCallback) 
 					},
 					"masterKey": {
 						SchemaProps: spec.SchemaProps{
-							Description: "masterKey creates an identity whose master private key is kept outside of kcp. No secret is created; statements and proofs are signed outside and handed in through statement and possessionProof. It cannot be changed.",
+							Description: "masterKey creates an identity whose master private key is kept outside of kcp. No secret is created; statements and proofs are signed outside and handed in through statement and possessionProof. The identity hash is its digest and never changes: a holder whose masterKey is changed afterwards reports an invalid identity.",
 							Type:        []string{"string"},
 							Format:      "byte",
 						},

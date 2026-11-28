@@ -520,3 +520,45 @@ func BenchmarkResolver_Resolve(b *testing.B) {
 		})
 	}
 }
+
+func TestWhenSynced(t *testing.T) {
+	t.Parallel()
+
+	fix := newFixture(t)
+	holder := fix.holder(fix.owner, fix.hash, Record{Anchor: fix.anchor()}, fix.keys[0])
+	synced := false
+
+	resolver := NewResolver(nil)
+	resolver.Register("fake", WhenSynced(
+		IndexedHolders(fakeIndexer(t, holder), nil, fakeHoldersByHash, adaptFakeHolder),
+		func() bool { return true },
+		func() bool { return synced },
+	))
+
+	resolution, err := resolver.Resolve(fix.hash)
+	require.ErrorIs(t, err, ErrNotSynced)
+	assert.False(t, resolution.IsMember(fix.owner), "nobody is a member while a part of the holders is unknown")
+	_, err = resolver.Holders(fix.hash)
+	require.ErrorIs(t, err, ErrNotSynced)
+
+	synced = true
+	resolution, err = resolver.Resolve(fix.hash)
+	require.NoError(t, err)
+	assert.True(t, resolution.IsMember(fix.owner))
+}
+
+func TestResolver_Changed(t *testing.T) {
+	t.Parallel()
+
+	resolver := NewResolver(nil)
+	var first, second []string
+	resolver.Subscribe(func(identityHash string) { first = append(first, identityHash) })
+	resolver.Subscribe(func(identityHash string) { second = append(second, identityHash) })
+
+	resolver.Changed("abc")
+	resolver.Changed("")
+	resolver.Changed("def")
+
+	assert.Equal(t, []string{"abc", "def"}, first)
+	assert.Equal(t, []string{"abc", "def"}, second, "every subscriber hears of every change, an empty hash is no identity")
+}

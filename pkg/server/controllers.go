@@ -1358,6 +1358,7 @@ func (s *Server) installAPIExportController(ctx context.Context, config *rest.Co
 		identitySecretInformers.Core().V1().Secrets(),
 		s.PartialMetadataDDSIF,
 		s.Options.Extra.ShardName,
+		s.IdentityResolver,
 	)
 	if err != nil {
 		return err
