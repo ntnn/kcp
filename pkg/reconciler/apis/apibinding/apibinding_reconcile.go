@@ -43,6 +43,7 @@ import (
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
 
+	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/pkg/logging"
 )
 
@@ -213,8 +214,9 @@ func (r *bindingReconciler) reconcile(ctx context.Context, apiBinding *apisv1alp
 	// Make sure the APIExport serves the identity it claims. The hash in its status is
 	// public: binding an APIExport that only claims it would store the instances of this
 	// binding under the identity of somebody else.
-	if r.controller.isIdentityMember != nil {
-		member, err := r.controller.isIdentityMember(apiExport)
+	var identityPin *identityv1alpha1.Pin
+	if r.controller.identityOf != nil {
+		resolution, member, err := r.controller.identityOf(apiExport)
 		if err != nil {
 			conditions.MarkFalse(
 				apiBinding,
@@ -241,6 +243,25 @@ func (r *bindingReconciler) reconcile(ctx context.Context, apiBinding *apisv1alp
 			)
 			return reconcileStatusContinue, nil
 		}
+
+		// Only follow a log that continues the one this binding accepted before. A log
+		// that is shorter or another branch is an old copy or the work of a stolen key.
+		pin, accepted := nextIdentityPin(pinnedIdentity(apiBinding, apiExport.Status.IdentityHash), resolution)
+		if !accepted {
+			conditions.MarkFalse(
+				apiBinding,
+				apisv1alpha2.APIExportValid,
+				identityv1alpha1.PinRefusedReason,
+				conditionsv1alpha1.ConditionSeverityError,
+				"The log of identity %s of APIExport %s|%s does not extend the log this APIBinding accepted at position %d",
+				apiExport.Status.IdentityHash,
+				apiExportPath,
+				workspaceRef.Name,
+				pin.Sequence,
+			)
+			return reconcileStatusContinue, nil
+		}
+		identityPin = pin
 	}
 
 	// Record the APIExport's host cluster name for lookup in webhooks.
@@ -570,6 +591,7 @@ func (r *bindingReconciler) reconcile(ctx context.Context, apiBinding *apisv1alp
 				IdentityHash: apiExport.Status.IdentityHash,
 			},
 			StorageVersions: sortedStorageVersions,
+			IdentityPin:     identityPin,
 		}
 
 		found := false
@@ -849,4 +871,32 @@ func GenerateBoundCRD(schema *apisv1alpha1.APIResourceSchema) (*apiextensionsv1.
 	}
 
 	return crd, nil
+}
+
+// pinnedIdentity returns the pin the binding stores for the identity, nil without one.
+// Every bound resource of a binding has the identity of its APIExport and the same pin.
+func pinnedIdentity(apiBinding *apisv1alpha2.APIBinding, identityHash string) *identityv1alpha1.Pin {
+	for _, bound := range apiBinding.Status.BoundResources {
+		if bound.Schema.IdentityHash == identityHash && bound.IdentityPin != nil {
+			return bound.IdentityPin
+		}
+	}
+	return nil
+}
+
+// nextIdentityPin returns the pin a binding stores after it looked at the verified
+// state of an identity, and whether the binding accepts that state. A binding that
+// is refused keeps its pin.
+//
+// An identity without a log has no pin. A binding that pinned a log does not go back
+// to an identity without one.
+func nextIdentityPin(pinned *identityv1alpha1.Pin, resolution identity.Resolution) (*identityv1alpha1.Pin, bool) {
+	if resolution.Unlogged {
+		return pinned, pinned == nil
+	}
+	if pinned != nil && !identity.Extends(identity.PinFromAPI(*pinned), resolution.State) {
+		return pinned, false
+	}
+	pin := identity.PinToAPI(identity.PinOf(resolution.State))
+	return &pin, true
 }

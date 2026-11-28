@@ -220,8 +220,13 @@ func NewController(
 	}
 
 	if kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.KeyEventIdentities) {
-		c.isIdentityMember = func(apiExport *apisv1alpha2.APIExport) (bool, error) {
-			return holder.IsMember(identityResolver, apiExport)
+		c.identityOf = func(apiExport *apisv1alpha2.APIExport) (identity.Resolution, bool, error) {
+			resolution, err := identityResolver.Resolve(apiExport.Status.IdentityHash)
+			if err != nil {
+				return identity.Resolution{}, false, err
+			}
+			member := resolution.Valid() && resolution.IsMember(holder.ForAPIExport(apiExport).Reference())
+			return resolution, member, nil
 		}
 		// Any APIExport can claim a hash, it is public. Only those the log of the
 		// identity makes members count, on this shard and on the others.
@@ -387,9 +392,10 @@ type controller struct {
 	getAPIExportByPath      func(path logicalcluster.Path, name string) (*apisv1alpha2.APIExport, error)
 	getAPIExportsBySchema   func(schema *apisv1alpha1.APIResourceSchema) ([]*apisv1alpha2.APIExport, error)
 	getAPIExportsByIdentity func(identityHash string) ([]*apisv1alpha2.APIExport, error)
-	// isIdentityMember tells whether an APIExport serves the identity its status claims.
+	// identityOf returns the verified state of the identity in the status of an APIExport
+	// and whether the APIExport serves that identity.
 	// It is nil without the KeyEventIdentities feature gate.
-	isIdentityMember func(apiExport *apisv1alpha2.APIExport) (bool, error)
+	identityOf func(apiExport *apisv1alpha2.APIExport) (identity.Resolution, bool, error)
 	// listAPIExportsWithIdentity returns every APIExport whose status has the identity hash,
 	// member or not, on this shard and on the others.
 	listAPIExportsWithIdentity func(identityHash string) ([]*apisv1alpha2.APIExport, error)
@@ -432,7 +438,7 @@ func (c *controller) enqueueAPIExport(export *apisv1alpha2.APIExport, logger log
 	exports := []*apisv1alpha2.APIExport{export}
 	// Whether an APIExport serves its identity follows from the log all holders of the
 	// identity store: a change of one holder is a change for the bindings of the others.
-	if c.isIdentityMember != nil && export.Status.IdentityHash != "" {
+	if c.identityOf != nil && export.Status.IdentityHash != "" {
 		holders, err := c.listAPIExportsWithIdentity(export.Status.IdentityHash)
 		if err != nil {
 			utilruntime.HandleError(err)
