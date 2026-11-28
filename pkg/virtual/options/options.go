@@ -27,6 +27,9 @@ import (
 	kcpinformers "github.com/kcp-dev/sdk/client/informers/externalversions"
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/rootapiserver"
 
+	kcpfeatures "github.com/kcp-dev/kcp/pkg/features"
+	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/kcp/pkg/identity/holders"
 	adminoptions "github.com/kcp-dev/kcp/pkg/virtual/admin/options"
 	apiexportoptions "github.com/kcp-dev/kcp/pkg/virtual/apiexport/options"
 	apiresourceschemaoptions "github.com/kcp-dev/kcp/pkg/virtual/apiresourceschema/options"
@@ -91,7 +94,14 @@ func (o *Options) NewVirtualWorkspaces(
 	wildcardKubeInformers kcpkubernetesinformers.SharedInformerFactory,
 	wildcardKcpInformers, cachedKcpInformers kcpinformers.SharedInformerFactory,
 ) ([]rootapiserver.NamedVirtualWorkspace, error) {
-	apiexports, err := o.APIExport.NewVirtualWorkspaces(rootPathPrefix, config, cachedKcpInformers, wildcardKcpInformers)
+	// The virtual workspaces judge identities by what the cache server has, as they do for everything about APIExports.
+	identityResolver := identity.NewResolver(nil)
+	holders.RegisterAPIExports(identityResolver, nil, cachedKcpInformers.Apis().V1alpha2().APIExports())
+	identityServing := identity.NewServing(identityResolver, func() bool {
+		return kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.IdentityStatements)
+	})
+
+	apiexports, err := o.APIExport.NewVirtualWorkspaces(rootPathPrefix, config, cachedKcpInformers, wildcardKcpInformers, identityResolver, identityServing)
 	if err != nil {
 		return nil, err
 	}

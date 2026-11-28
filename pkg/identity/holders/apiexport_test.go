@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package apiexport
+package holders
 
 import (
 	"testing"
@@ -32,7 +32,7 @@ import (
 	"github.com/kcp-dev/kcp/pkg/identity"
 )
 
-func TestHolder(t *testing.T) {
+func TestAPIExport(t *testing.T) {
 	t.Parallel()
 
 	newExport := func() *apisv1alpha2.APIExport {
@@ -56,13 +56,13 @@ func TestHolder(t *testing.T) {
 			Resource: "apiexports",
 			Cluster:  "cluster-a",
 			Name:     "export",
-		}, Holder{APIExport: newExport()}.Reference())
+		}, APIExport{APIExport: newExport()}.Reference())
 	})
 
 	t.Run("an APIExport without spec.identity has no secret reference and an empty identity spec", func(t *testing.T) {
 		t.Parallel()
 
-		holder := Holder{APIExport: newExport()}
+		holder := APIExport{APIExport: newExport()}
 		assert.Nil(t, holder.SecretRef())
 		assert.Equal(t, identityv1alpha1.HolderSpec{}, holder.IdentitySpec())
 		assert.Nil(t, holder.IdentityStatus())
@@ -73,7 +73,7 @@ func TestHolder(t *testing.T) {
 		t.Parallel()
 
 		export := newExport()
-		Holder{APIExport: export}.SetSecretRef(secretRef)
+		APIExport{APIExport: export}.SetSecretRef(secretRef)
 
 		require.NotNil(t, export.Spec.Identity)
 		assert.Equal(t, secretRef, export.Spec.Identity.SecretRef)
@@ -86,7 +86,7 @@ func TestHolder(t *testing.T) {
 		export.Spec.Identity = &apisv1alpha2.Identity{
 			HolderSpec: identityv1alpha1.HolderSpec{Hash: "abc"},
 		}
-		holder := Holder{APIExport: export}
+		holder := APIExport{APIExport: export}
 		holder.SetSecretRef(secretRef)
 
 		assert.Equal(t, secretRef, holder.SecretRef())
@@ -97,7 +97,7 @@ func TestHolder(t *testing.T) {
 		t.Parallel()
 
 		export := newExport()
-		holder := Holder{APIExport: export}
+		holder := APIExport{APIExport: export}
 		status := &identityv1alpha1.HolderStatus{Anchor: []byte("anchor")}
 		holder.SetIdentityHash("abc")
 		holder.SetIdentityStatus(status)

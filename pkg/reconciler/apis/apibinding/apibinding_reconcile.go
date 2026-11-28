@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -39,9 +40,11 @@ import (
 	"github.com/kcp-dev/logicalcluster/v3"
 	apisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
 
+	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/pkg/logging"
 )
 
@@ -207,6 +210,26 @@ func (r *bindingReconciler) reconcile(ctx context.Context, apiBinding *apisv1alp
 			workspaceRef.Name,
 		)
 		return reconcileStatusContinue, nil
+	}
+
+	// Make sure the APIExport may serve that identity
+	if err := r.checkIdentity(apiExport); err != nil {
+		conditions.MarkFalse(
+			apiBinding,
+			apisv1alpha2.APIExportValid,
+			identityv1alpha1.IdentityNotServedReason,
+			conditionsv1alpha1.ConditionSeverityWarning,
+			"APIExport %s|%s may not serve identity %s: %v",
+			apiExportPath,
+			workspaceRef.Name,
+			apiExport.Status.IdentityHash,
+			err,
+		)
+		if errors.Is(err, identity.ErrNotMember) || errors.Is(err, identity.ErrNeedsStatements) {
+			// Reconciled again when a holder of the identity changes.
+			return reconcileStatusContinue, nil
+		}
+		return reconcileStatusContinue, err
 	}
 
 	// Record the APIExport's host cluster name for lookup in webhooks.
@@ -662,6 +685,10 @@ func (r *permissionClaimMaterialiserReconciler) reconcile(ctx context.Context, a
 				"identity", claim.IdentityHash, "group", claim.Group, "resource", claim.Resource, "err", err.Error())
 			continue
 		}
+		// Only an export that may serve the identity says what the claimed resource looks like.
+		exports = slices.DeleteFunc(slices.Clone(exports), func(export *apisv1alpha2.APIExport) bool {
+			return r.controller.checkIdentity(export) != nil
+		})
 		if len(exports) == 0 {
 			logger.V(4).Info("no APIExport found for permission claim identity",
 				"identity", claim.IdentityHash, "group", claim.Group, "resource", claim.Resource)

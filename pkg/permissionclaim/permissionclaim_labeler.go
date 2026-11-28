@@ -55,14 +55,18 @@ type Labeler struct {
 	listAPIBindingsAcceptingClaimedGroupResource func(clusterName logicalcluster.Name, groupResource schema.GroupResource) ([]*apisv1alpha2.APIBinding, error)
 	getAPIBinding                                func(clusterName logicalcluster.Name, name string) (*apisv1alpha2.APIBinding, error)
 	getAPIExport                                 func(path logicalcluster.Path, name string) (*apisv1alpha2.APIExport, error)
+	// checkIdentity returns nil when the APIExport may serve its identity.
+	checkIdentity func(apiExport *apisv1alpha2.APIExport) error
 }
 
 // NewLabeler returns a new Labeler.
 func NewLabeler(
 	apiBindingInformer apisv1alpha2informers.APIBindingClusterInformer,
 	apiExportInformer, globalAPIExportInformer apisv1alpha2informers.APIExportClusterInformer,
+	checkIdentity func(apiExport *apisv1alpha2.APIExport) error,
 ) *Labeler {
 	return &Labeler{
+		checkIdentity: checkIdentity,
 		listAPIBindingsAcceptingClaimedGroupResource: func(clusterName logicalcluster.Name, groupResource schema.GroupResource) ([]*apisv1alpha2.APIBinding, error) {
 			indexKey := indexers.ClusterAndGroupResourceValue(clusterName, groupResource)
 			return indexers.ByIndex[*apisv1alpha2.APIBinding](apiBindingInformer.Informer().GetIndexer(), indexers.APIBindingByClusterAndAcceptedClaimedGroupResources, indexKey)
@@ -123,6 +127,10 @@ func (l *Labeler) LabelsFor(ctx context.Context, cluster logicalcluster.Name, gr
 		}
 		export, err := l.getAPIExport(path, binding.Spec.Reference.Export.Name)
 		if err != nil {
+			continue
+		}
+		// The claims of an export that may not serve its identity are not honoured.
+		if export.Status.IdentityHash != "" && l.checkIdentity(export) != nil {
 			continue
 		}
 

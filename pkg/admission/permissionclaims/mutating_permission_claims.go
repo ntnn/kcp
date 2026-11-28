@@ -30,8 +30,11 @@ import (
 	"k8s.io/client-go/tools/cache"
 
 	apisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
+	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	kcpinformers "github.com/kcp-dev/sdk/client/informers/externalversions"
 
+	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/kcp/pkg/identity/holders"
 	"github.com/kcp-dev/kcp/pkg/permissionclaim"
 )
 
@@ -51,6 +54,8 @@ type mutatingPermissionClaims struct {
 	apiBindingsHasSynced cache.InformerSynced
 
 	permissionClaimLabeler *permissionclaim.Labeler
+	// identityServing may be set after the labeler is built, the labeler reads it on every call.
+	identityServing *identity.Serving
 }
 
 var _ admission.MutationInterface = &mutatingPermissionClaims{}
@@ -170,7 +175,15 @@ func (m *mutatingPermissionClaims) SetKcpInformers(local, global kcpinformers.Sh
 		local.Apis().V1alpha2().APIBindings(),
 		local.Apis().V1alpha2().APIExports(),
 		global.Apis().V1alpha2().APIExports(),
+		func(apiExport *apisv1alpha2.APIExport) error {
+			return m.identityServing.Check(holders.APIExport{APIExport: apiExport})
+		},
 	)
+}
+
+// SetIdentityServing implements the WantsIdentityServing interface.
+func (m *mutatingPermissionClaims) SetIdentityServing(serving *identity.Serving) {
+	m.identityServing = serving
 }
 
 func (m *mutatingPermissionClaims) ValidateInitialization() error {

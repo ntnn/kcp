@@ -18,10 +18,7 @@ package apiexport
 
 import (
 	"context"
-	"slices"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -37,16 +34,9 @@ import (
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
-	kcpfake "github.com/kcp-dev/sdk/client/clientset/versioned/cluster/fake"
-	kcpinformers "github.com/kcp-dev/sdk/client/informers/externalversions"
 
 	"github.com/kcp-dev/kcp/pkg/identity"
-	"github.com/kcp-dev/kcp/pkg/indexers"
-)
-
-const (
-	eventuallyTimeout = 10 * time.Second
-	eventuallyTick    = 10 * time.Millisecond
+	"github.com/kcp-dev/kcp/pkg/identity/holders"
 )
 
 // identityController returns a controller with the IdentityStatements gate on,
@@ -93,7 +83,7 @@ func identityController(t *testing.T, exports ...*apisv1alpha2.APIExport) (*cont
 			var published []identity.Published
 			for _, export := range exports {
 				if export.Status.IdentityHash == identityHash {
-					published = append(published, identity.Publish(Holder{APIExport: export}))
+					published = append(published, identity.Publish(holders.APIExport{APIExport: export}))
 				}
 			}
 			return published, nil
@@ -230,64 +220,6 @@ func TestIdentityValidConditionType(t *testing.T) {
 	assert.Equal(t, apisv1alpha2.APIExportIdentityValid, identityv1alpha1.IdentityValid, "the shared reconciler and the APIExport API must name the condition alike")
 	assert.Equal(t, apisv1alpha2.IdentityVerificationFailedReason, identityv1alpha1.IdentityVerificationFailedReason)
 	assert.Equal(t, apisv1alpha2.IdentityGenerationFailedReason, identityv1alpha1.IdentityGenerationFailedReason)
-}
-
-func TestRegisterHolders(t *testing.T) {
-	t.Parallel()
-
-	owner := newIdentityExport("cluster-a", "owner")
-	owner.Status.IdentityHash = "abc"
-	replicated := newIdentityExport("cluster-b", "replicated")
-	replicated.Status.IdentityHash = "abc"
-	other := newIdentityExport("cluster-c", "other")
-	other.Status.IdentityHash = "def"
-
-	local := kcpinformers.NewSharedInformerFactory(kcpfake.NewClientset(owner, other), 0)
-	global := kcpinformers.NewSharedInformerFactory(kcpfake.NewClientset(owner, replicated), 0)
-	localExports := local.Apis().V1alpha2().APIExports()
-	globalExports := global.Apis().V1alpha2().APIExports()
-
-	resolver := identity.NewResolver(nil)
-	// The two informers announce changes from two goroutines.
-	var mu sync.Mutex
-	var changed []string
-	resolver.Subscribe(func(identityHash string) {
-		mu.Lock()
-		defer mu.Unlock()
-		changed = append(changed, identityHash)
-	})
-	announced := func() []string {
-		mu.Lock()
-		defer mu.Unlock()
-		return slices.Clone(changed)
-	}
-	RegisterHolders(resolver, localExports, globalExports)
-
-	_, err := resolver.Holders("abc")
-	require.ErrorIs(t, err, identity.ErrNotSynced, "holders are not listed before both informers are synced")
-
-	local.Start(t.Context().Done())
-	global.Start(t.Context().Done())
-	local.WaitForCacheSync(t.Context().Done())
-	global.WaitForCacheSync(t.Context().Done())
-
-	holders, err := resolver.Holders("abc")
-	require.NoError(t, err)
-	require.Len(t, holders, 2, "the export on this shard is listed once although the cache server has it too")
-	assert.Equal(t, "cluster-a", holders[0].Reference.Cluster)
-	assert.Equal(t, "cluster-b", holders[1].Reference.Cluster)
-	assert.Equal(t, "apiexports", holders[0].Reference.Resource)
-	assert.Equal(t, "apis.kcp.io", holders[0].Reference.Group)
-
-	assert.Eventually(t, func() bool {
-		return len(announced()) >= 4
-	}, eventuallyTimeout, eventuallyTick, "every export of both informers is announced")
-	assert.Contains(t, announced(), "abc")
-	assert.Contains(t, announced(), "def")
-
-	exports, err := indexers.ByIndex[*apisv1alpha2.APIExport](localExports.Informer().GetIndexer(), indexers.APIExportByIdentity, "abc")
-	require.NoError(t, err)
-	assert.Len(t, exports, 1)
 }
 
 func TestController_enqueueIdentity(t *testing.T) {

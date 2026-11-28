@@ -36,6 +36,8 @@ import (
 	dynamiccontext "github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/context"
 
 	"github.com/kcp-dev/kcp/pkg/authorization/delegated"
+	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/kcp/pkg/identity/holders"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/permissionclaim"
 )
@@ -44,6 +46,8 @@ type maximalPermissionAuthorizer struct {
 	getAPIExport            func(clusterName, apiExportName string) (*apisv1alpha2.APIExport, error)
 	newDeepSARAuthorizer    func(clusterName logicalcluster.Name) (authorizer.Authorizer, error)
 	getAPIExportsByIdentity func(identityHash string) ([]*apisv1alpha2.APIExport, error)
+	// servesIdentity reports whether the APIExport may serve its identity.
+	servesIdentity func(apiExport *apisv1alpha2.APIExport) bool
 }
 
 // NewMaximalPermissionAuthorizer creates an authorizer that checks the maximal permission policy
@@ -52,7 +56,7 @@ type maximalPermissionAuthorizer struct {
 //
 // If the request is a cluster request the authorizer skips authorization if the request is not for a bound resource.
 // If the request is a wildcard request this check is skipped because no unique API binding can be determined.
-func NewMaximalPermissionAuthorizer(deepSARClient kcpkubernetesclientset.ClusterInterface, apiExportInformer apisv1alpha2informers.APIExportClusterInformer) authorizer.Authorizer {
+func NewMaximalPermissionAuthorizer(deepSARClient kcpkubernetesclientset.ClusterInterface, apiExportInformer apisv1alpha2informers.APIExportClusterInformer, identityServing *identity.Serving) authorizer.Authorizer {
 	apiExportLister := apiExportInformer.Lister()
 	apiExportIndexer := apiExportInformer.Informer().GetIndexer()
 
@@ -66,6 +70,19 @@ func NewMaximalPermissionAuthorizer(deepSARClient kcpkubernetesclientset.Cluster
 		newDeepSARAuthorizer: func(clusterName logicalcluster.Name) (authorizer.Authorizer, error) {
 			return delegated.NewDelegatedAuthorizer(clusterName, deepSARClient, delegated.Options{})
 		},
+		servesIdentity: servesIdentityWith(identityServing),
+	}
+}
+
+// servesIdentityWith returns a function that reports whether an APIExport may serve its identity.
+func servesIdentityWith(identityServing *identity.Serving) func(apiExport *apisv1alpha2.APIExport) bool {
+	return func(apiExport *apisv1alpha2.APIExport) bool {
+		if identityServing.Check(holders.APIExport{APIExport: apiExport}) != nil {
+			return false
+		}
+		// With signed statements membership is proven by signature.
+		// Without them the condition is all there is.
+		return identityServing.Enabled() || conditions.IsTrue(apiExport, apisv1alpha2.APIExportIdentityValid)
 	}
 }
 
@@ -105,13 +122,13 @@ func (a *maximalPermissionAuthorizer) Authorize(ctx context.Context, attr author
 		return authorizer.DecisionNoOpinion, "", fmt.Errorf("error getting API export identity: %q: %w", claimedIdentityHash, err)
 	}
 
-	// only apply MaximalPermissionPolicies from APIExports with valid
-	// identity hashes, otherwise anyone can create an APIExport with
+	// only apply MaximalPermissionPolicies from APIExports that may serve
+	// the identity, otherwise anyone can create an APIExport with
 	// the publicly known identity hash and apply a stricter
 	// MaximalPermissionPolicy than the actual provider intends.
 	apiExportsProvidingClaimedResources := make([]*apisv1alpha2.APIExport, 0, len(candidates))
 	for _, candidate := range candidates {
-		if conditions.IsTrue(candidate, apisv1alpha2.APIExportIdentityValid) {
+		if a.servesIdentity(candidate) {
 			apiExportsProvidingClaimedResources = append(apiExportsProvidingClaimedResources, candidate)
 		}
 	}

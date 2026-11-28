@@ -18,7 +18,9 @@ package apireconciler
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -37,6 +39,7 @@ import (
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/apidefinition"
 	dynamiccontext "github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/context"
 
+	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/logging"
 	"github.com/kcp-dev/kcp/pkg/virtual/apiexport/schemas"
@@ -47,7 +50,20 @@ func (c *APIReconciler) reconcile(ctx context.Context, apiExport *apisv1alpha2.A
 	logger := klog.FromContext(ctx)
 	ctx = klog.NewContext(ctx, logger)
 
-	if apiExport == nil || apiExport.Status.IdentityHash == "" {
+	served := apiExport != nil && apiExport.Status.IdentityHash != ""
+	if served {
+		err := c.checkIdentity(apiExport)
+		switch {
+		case errors.Is(err, identity.ErrNotMember), errors.Is(err, identity.ErrNeedsStatements):
+			logger.V(2).Info("APIExport may not serve its identity", "reason", err.Error())
+			served = false
+		case err != nil:
+			// Nothing is known: what is served stays as it is until the identity can be resolved.
+			return err
+		}
+	}
+
+	if !served {
 		c.mutex.RLock()
 		_, found := c.apiSets[apiDomainKey]
 		c.mutex.RUnlock()
@@ -153,14 +169,22 @@ func (c *APIReconciler) reconcile(ctx context.Context, apiExport *apisv1alpha2.A
 
 		logger.V(4).Info("got APIExports", "count", len(exports))
 
+		// Only an export that may serve the identity says what the claimed resource looks like.
+		exports = slices.DeleteFunc(slices.Clone(exports), func(obj interface{}) bool {
+			return c.checkIdentity(obj.(*apisv1alpha2.APIExport)) != nil
+		})
+
 		// there might be multiple exports with the same identity hash all exporting the same GR.
 		// This is fine. Same identity means same owner. They have to ensure the schemas are compatible.
 		// The kcp server resource handlers will make sure the right structural schemas are applied. Here,
-		// we can just pick one. To make it deterministic, we sort the exports.
+		// we can just pick one. To make it deterministic, we sort the exports by logical cluster, then name.
 		sort.Slice(exports, func(i, j int) bool {
 			a := exports[i].(*apisv1alpha2.APIExport)
 			b := exports[j].(*apisv1alpha2.APIExport)
-			return a.Name < b.Name && logicalcluster.From(a).String() < logicalcluster.From(b).String()
+			if clusterA, clusterB := logicalcluster.From(a).String(), logicalcluster.From(b).String(); clusterA != clusterB {
+				return clusterA < clusterB
+			}
+			return a.Name < b.Name
 		})
 
 		for _, obj := range exports {

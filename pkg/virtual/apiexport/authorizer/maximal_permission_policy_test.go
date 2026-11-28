@@ -481,6 +481,7 @@ func TestMaximalPermissionPolicyAuthorizer(t *testing.T) {
 				getAPIExport:            tc.getAPIExport,
 				getAPIExportsByIdentity: tc.getAPIExportsByIdentity,
 				newDeepSARAuthorizer:    tc.newDeepSARAuthorizer,
+				servesIdentity:          servesIdentityWith(nil),
 			}
 			dec, reason, err := auth.Authorize(ctx, tc.attr)
 			errString := ""

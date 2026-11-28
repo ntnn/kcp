@@ -1236,6 +1236,7 @@ func TestBoundAPIAuthorizer(t *testing.T) {
 			auth := &boundAPIAuthorizer{
 				getAPIExport:          tc.getAPIExport,
 				getAPIBindingByExport: tc.getAPIBindingByExport,
+				checkIdentity:         func(*apisv1alpha2.APIExport) error { return nil },
 				delegate: authorizer.AuthorizerFunc(func(ctx context.Context, a authorizer.Attributes) (authorizer.Decision, string, error) {
 					return tc.expectedDecision, "", nil
 				}),

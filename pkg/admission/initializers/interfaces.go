@@ -25,6 +25,7 @@ import (
 	kcpinformers "github.com/kcp-dev/sdk/client/informers/externalversions"
 
 	"github.com/kcp-dev/kcp/pkg/contextmanager"
+	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/pkg/objectcount"
 	"github.com/kcp-dev/kcp/pkg/reconciler/dynamicrestmapper"
 )
@@ -87,4 +88,10 @@ type WantsDynamicRESTMapper interface {
 // that want to have the per-logical-cluster object count registry injected.
 type WantsObjectCountRegistry interface {
 	SetObjectCountRegistry(*objectcount.Registry)
+}
+
+// WantsIdentityServing interface should be implemented by admission plugins
+// that need to know which holders may serve an API identity.
+type WantsIdentityServing interface {
+	SetIdentityServing(*identity.Serving)
 }

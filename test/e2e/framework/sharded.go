@@ -72,7 +72,9 @@ var shardedServerLock sync.Mutex
 // cleanups. A second server in the same test binary fails the test instead of
 // waiting, which would deadlock; across packages the serial e2e target runs
 // with -p 1.
-func PrivateShardedKcpServer(t *testing.T, shards int) kcptestingserver.RunningServer {
+//
+// args are further arguments for sharded-test-server, after the ones every server gets.
+func PrivateShardedKcpServer(t *testing.T, shards int, args ...string) kcptestingserver.RunningServer {
 	t.Helper()
 	require.Positive(t, shards, "a sharded server needs at least one shard")
 
@@ -95,6 +97,7 @@ func PrivateShardedKcpServer(t *testing.T, shards int) kcptestingserver.RunningS
 		"--shard-feature-gates="+TestFeatureGates,
 		"--proxy-feature-gates="+TestFeatureGates,
 	)
+	commandLine = append(commandLine, args...)
 
 	logPath := filepath.Join(artifactDir, "sharded-test-server.log")
 	logFile, err := os.Create(logPath)

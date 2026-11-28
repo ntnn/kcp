@@ -21,19 +21,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/rest"
 
-	kcpdynamic "github.com/kcp-dev/client-go/dynamic"
 	"github.com/kcp-dev/logicalcluster/v3"
 	apisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
@@ -42,7 +37,6 @@ import (
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
 	kcpclientset "github.com/kcp-dev/sdk/client/clientset/versioned/cluster"
 	kcptesting "github.com/kcp-dev/sdk/testing"
-	kcptestinghelpers "github.com/kcp-dev/sdk/testing/helpers"
 	kcptestingserver "github.com/kcp-dev/sdk/testing/server"
 
 	"github.com/kcp-dev/kcp/pkg/identity"
@@ -50,8 +44,8 @@ import (
 	"github.com/kcp-dev/kcp/test/e2e/framework"
 )
 
-// sheriffsGroup is the API group of the export the tests serve instances of.
-const sheriffsGroup = "identity.sheriffs.dev"
+// sheriffsGroup is the API group of the export the gate test serves instances of.
+const sheriffsGroup = "gate.sheriffs.identity.dev"
 
 // gatedServer is a kcp server that is restarted on the same data with other feature gates.
 type gatedServer struct {
@@ -186,7 +180,7 @@ func TestIdentityStatementsGate(t *testing.T) {
 
 	t.Log("A consumer binds and creates an instance")
 	apifixtures.BindToExport(t.Context(), t, providerPath, sheriffsGroup, consumerPath, c.kcp)
-	createSheriff(t, server.config(), consumerPath, "before-the-gate")
+	createSheriff(t, server.config(), consumerPath, sheriffsGroup, "before-the-gate")
 
 	t.Log("A second export shares the identity through a copy of the secret")
 	c.copySecret(t, providerPath, copyPath, sheriffsGroup)
@@ -215,8 +209,8 @@ func TestIdentityStatementsGate(t *testing.T) {
 	assert.Equal(t, identityv1alpha1.IdentityAnchorUnverifiedReason, unverified.Reason)
 
 	t.Log("The existing identity is served as before")
-	requireSheriff(t, server.config(), consumerPath, "before-the-gate")
-	createSheriff(t, server.config(), consumerPath, "after-the-gate")
+	requireSheriff(t, server.config(), consumerPath, sheriffsGroup, "before-the-gate")
+	createSheriff(t, server.config(), consumerPath, sheriffsGroup, "after-the-gate")
 	shared := c.eventuallyExport(t, copyPath, sheriffsGroup, func(export *apisv1alpha2.APIExport) (bool, string) {
 		if export.Status.Identity == nil || export.Status.Identity.PossessionProof == nil {
 			return false, "no possession proof published yet"
@@ -252,7 +246,7 @@ func TestIdentityStatementsGate(t *testing.T) {
 	t.Log("The copy of the old secret stops being a member")
 	stale := c.eventuallyExport(t, copyPath, sheriffsGroup, identityIs(corev1.ConditionFalse, identityv1alpha1.IdentityNotMemberReason))
 	assert.Equal(t, legacyHash, stale.Status.IdentityHash)
-	requireSheriff(t, server.config(), consumerPath, "after-the-gate")
+	requireSheriff(t, server.config(), consumerPath, sheriffsGroup, "after-the-gate")
 
 	// F10
 	t.Log("Restart with the gate on: nothing changes")
@@ -261,52 +255,6 @@ func TestIdentityStatementsGate(t *testing.T) {
 	assert.Equal(t, replaced.Status.Identity, restarted.Status.Identity, "the state of the identity survives a restart")
 	assert.Equal(t, legacyHash, restarted.Status.IdentityHash)
 	c.eventuallyExport(t, copyPath, sheriffsGroup, identityIs(corev1.ConditionFalse, identityv1alpha1.IdentityNotMemberReason))
-	requireSheriff(t, server.config(), consumerPath, "before-the-gate")
-	createSheriff(t, server.config(), consumerPath, "after-the-restart")
-}
-
-// sheriffs is the resource of the export the tests serve instances of.
-var sheriffs = schema.GroupVersionResource{
-	Group:    sheriffsGroup,
-	Version:  "v1",
-	Resource: "sheriffs",
-}
-
-// createSheriff creates an instance in the workspace. A new binding is served asynchronously.
-func createSheriff(t *testing.T, cfg *rest.Config, path logicalcluster.Path, name string) {
-	t.Helper()
-
-	dynamicClient, err := kcpdynamic.NewForConfig(cfg)
-	require.NoError(t, err)
-	sheriff := &unstructured.Unstructured{
-		Object: map[string]any{
-			"apiVersion": sheriffsGroup + "/v1",
-			"kind":       "Sheriff",
-			"metadata": map[string]any{
-				"name": name,
-			},
-		},
-	}
-	kcptestinghelpers.Eventually(t, func() (bool, string) {
-		_, err := dynamicClient.Cluster(path).Resource(sheriffs).Namespace("default").Create(t.Context(), sheriff, metav1.CreateOptions{})
-		if err != nil {
-			return false, err.Error()
-		}
-		return true, ""
-	}, wait.ForeverTestTimeout, 100*time.Millisecond, "creating sheriff %s|%s", path, name)
-}
-
-// requireSheriff requires that the instance is served in the workspace. Serving starts asynchronously after a restart.
-func requireSheriff(t *testing.T, cfg *rest.Config, path logicalcluster.Path, name string) {
-	t.Helper()
-
-	dynamicClient, err := kcpdynamic.NewForConfig(cfg)
-	require.NoError(t, err)
-	kcptestinghelpers.Eventually(t, func() (bool, string) {
-		_, err := dynamicClient.Cluster(path).Resource(sheriffs).Namespace("default").Get(t.Context(), name, metav1.GetOptions{})
-		if err != nil {
-			return false, err.Error()
-		}
-		return true, ""
-	}, wait.ForeverTestTimeout, 100*time.Millisecond, "sheriff %s|%s is not served", path, name)
+	requireSheriff(t, server.config(), consumerPath, sheriffsGroup, "before-the-gate")
+	createSheriff(t, server.config(), consumerPath, sheriffsGroup, "after-the-restart")
 }

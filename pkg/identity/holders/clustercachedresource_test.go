@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package clustercachedresources
+package holders
 
 import (
 	"testing"
@@ -32,7 +32,7 @@ import (
 	"github.com/kcp-dev/kcp/pkg/identity"
 )
 
-func TestHolder(t *testing.T) {
+func TestClusterCachedResource(t *testing.T) {
 	t.Parallel()
 
 	newResource := func() *cachev1alpha1.ClusterCachedResource {
@@ -56,13 +56,13 @@ func TestHolder(t *testing.T) {
 			Resource: "clustercachedresources",
 			Cluster:  "cluster-a",
 			Name:     "resource",
-		}, Holder{ClusterCachedResource: newResource()}.Reference())
+		}, ClusterCachedResource{ClusterCachedResource: newResource()}.Reference())
 	})
 
 	t.Run("a ClusterCachedResource without spec.identity has no secret reference and an empty identity spec", func(t *testing.T) {
 		t.Parallel()
 
-		holder := Holder{ClusterCachedResource: newResource()}
+		holder := ClusterCachedResource{ClusterCachedResource: newResource()}
 		assert.Nil(t, holder.SecretRef())
 		assert.Equal(t, identityv1alpha1.HolderSpec{}, holder.IdentitySpec())
 		assert.Nil(t, holder.IdentityStatus())
@@ -73,7 +73,7 @@ func TestHolder(t *testing.T) {
 		t.Parallel()
 
 		resource := newResource()
-		Holder{ClusterCachedResource: resource}.SetSecretRef(secretRef)
+		ClusterCachedResource{ClusterCachedResource: resource}.SetSecretRef(secretRef)
 
 		require.NotNil(t, resource.Spec.Identity)
 		assert.Equal(t, secretRef, resource.Spec.Identity.SecretRef)
@@ -86,7 +86,7 @@ func TestHolder(t *testing.T) {
 		resource.Spec.Identity = &cachev1alpha1.Identity{
 			HolderSpec: identityv1alpha1.HolderSpec{Hash: "abc"},
 		}
-		holder := Holder{ClusterCachedResource: resource}
+		holder := ClusterCachedResource{ClusterCachedResource: resource}
 		holder.SetSecretRef(secretRef)
 
 		assert.Equal(t, secretRef, holder.SecretRef())
@@ -97,7 +97,7 @@ func TestHolder(t *testing.T) {
 		t.Parallel()
 
 		resource := newResource()
-		holder := Holder{ClusterCachedResource: resource}
+		holder := ClusterCachedResource{ClusterCachedResource: resource}
 		status := &identityv1alpha1.HolderStatus{Anchor: []byte("anchor")}
 		holder.SetIdentityHash("abc")
 		holder.SetIdentityStatus(status)

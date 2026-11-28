@@ -38,6 +38,7 @@ import (
 	virtualworkspacesoptions "github.com/kcp-dev/kcp/cmd/virtual-workspaces/options"
 	kcpfeatures "github.com/kcp-dev/kcp/pkg/features"
 	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/kcp/pkg/identity/holders"
 	"github.com/kcp-dev/kcp/pkg/logging"
 	apiexportbuilder "github.com/kcp-dev/kcp/pkg/virtual/apiexport/builder"
 )
@@ -52,7 +53,7 @@ func (c *controller) reconcile(ctx context.Context, apiExport *apisv1alpha2.APIE
 	clusterPath := apiExport.Annotations[core.LogicalClusterPathAnnotationKey]
 
 	if c.identityStatements() {
-		result, err := c.identityReconciler.Reconcile(ctx, Holder{APIExport: apiExport})
+		result, err := c.identityReconciler.Reconcile(ctx, holders.APIExport{APIExport: apiExport})
 		if err != nil || result.SpecChanged {
 			// A spec change is recorded first. A future iteration will store the identity in status.
 			return err

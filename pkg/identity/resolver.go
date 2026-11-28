@@ -245,6 +245,13 @@ func (resolution Resolution) IsMember(reference HolderReference) bool {
 	return resolution.State.Names(reference)
 }
 
+// Holds reports whether an object at the reference claims the identity.
+func (resolution Resolution) Holds(reference HolderReference) bool {
+	return slices.ContainsFunc(resolution.Holders, func(holder Published) bool {
+		return holder.Reference == reference
+	})
+}
+
 // Members returns the holders that may serve the identity, ordered by logical cluster and name.
 func (resolution Resolution) Members() []Published {
 	var members []Published

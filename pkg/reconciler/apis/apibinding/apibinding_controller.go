@@ -55,6 +55,8 @@ import (
 	corev1alpha1informers "github.com/kcp-dev/sdk/client/informers/externalversions/core/v1alpha1"
 	apisv1alpha1listers "github.com/kcp-dev/sdk/client/listers/apis/v1alpha1"
 
+	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/kcp/pkg/identity/holders"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/informer"
 	"github.com/kcp-dev/kcp/pkg/logging"
@@ -87,6 +89,8 @@ func NewController(
 	globalAPIConversionInformer apisv1alpha1informers.APIConversionClusterInformer,
 	crdInformer kcpapiextensionsv1informers.CustomResourceDefinitionClusterInformer,
 	shardName string,
+	identityResolver *identity.Resolver,
+	identityServing *identity.Serving,
 ) (*controller, error) {
 	c := &controller{
 		queue: workqueue.NewTypedRateLimitingQueueWithConfig(
@@ -148,6 +152,9 @@ func NewController(
 		},
 		getAPIExportsByIdentity: func(identityHash string) ([]*apisv1alpha2.APIExport, error) {
 			return indexers.ByIndexWithFallback[*apisv1alpha2.APIExport](apiExportInformer.Informer().GetIndexer(), globalAPIExportInformer.Informer().GetIndexer(), indexers.APIExportByIdentity, identityHash)
+		},
+		checkIdentity: func(export *apisv1alpha2.APIExport) error {
+			return identityServing.Check(holders.APIExport{APIExport: export})
 		},
 
 		getAPIResourceSchema: informer.NewScopedGetterWithFallback[*apisv1alpha1.APIResourceSchema, apisv1alpha1listers.APIResourceSchemaLister](apiResourceSchemaInformer.Lister(), globalAPIResourceSchemaInformer.Lister()),
@@ -279,6 +286,23 @@ func NewController(
 		},
 	}))
 
+	if identityServing.Enabled() {
+		// Whether an APIExport may serve its identity depends on the other holders of that identity:
+		// a binding is reconciled when any of them changes.
+		identityResolver.Subscribe(func(identityHash string) {
+			for _, informer := range []apisv1alpha2informers.APIExportClusterInformer{apiExportInformer, globalAPIExportInformer} {
+				exports, err := indexers.ByIndex[*apisv1alpha2.APIExport](informer.Informer().GetIndexer(), indexers.APIExportByIdentity, identityHash)
+				if err != nil {
+					utilruntime.HandleError(err)
+					continue
+				}
+				for _, export := range exports {
+					c.enqueueAPIExport(export, logger, " because a holder of its identity changed")
+				}
+			}
+		})
+	}
+
 	// APIResourceSchema handlers
 	_, _ = apiResourceSchemaInformer.Informer().AddEventHandler(events.WithoutSyncs(cache.ResourceEventHandlerFuncs{
 		AddFunc: func(obj interface{}) {
@@ -357,6 +381,8 @@ type controller struct {
 	getAPIExportByPath      func(path logicalcluster.Path, name string) (*apisv1alpha2.APIExport, error)
 	getAPIExportsBySchema   func(schema *apisv1alpha1.APIResourceSchema) ([]*apisv1alpha2.APIExport, error)
 	getAPIExportsByIdentity func(identityHash string) ([]*apisv1alpha2.APIExport, error)
+	// checkIdentity returns nil when the APIExport may serve its identity.
+	checkIdentity func(apiExport *apisv1alpha2.APIExport) error
 
 	getAPIResourceSchema func(clusterName logicalcluster.Name, name string) (*apisv1alpha1.APIResourceSchema, error)
 

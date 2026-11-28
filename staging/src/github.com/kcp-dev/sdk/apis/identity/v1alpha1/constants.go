@@ -61,6 +61,10 @@ const (
 	IdentityRecoveryConflictReason = "IdentityRecoveryConflict"
 )
 
+// IdentityNotServedReason is the reason on a consumer of an identity, such as an APIBinding,
+// whose provider may not serve the identity it claims.
+const IdentityNotServedReason = "IdentityNotServed"
+
 const (
 	// IdentityAnchorVerified says whether the anchor of the identity is proven:
 	// by the identity hash itself, by a platform certification or by a platform recovery.

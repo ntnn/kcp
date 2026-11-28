@@ -44,6 +44,8 @@ import (
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/apidefinition"
 	dynamiccontext "github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/context"
 
+	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/kcp/pkg/identity/holders"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/logging"
 	"github.com/kcp-dev/kcp/pkg/reconciler/events"
@@ -64,6 +66,8 @@ func NewAPIReconciler(
 	apiExportInformer apisv1alpha2informers.APIExportClusterInformer,
 	createAPIDefinition CreateAPIDefinitionFunc,
 	createAPIBindingAPIDefinition func(ctx context.Context, apibindingVersion string, clusterName logicalcluster.Name, apiExportName string) (apidefinition.APIDefinition, error),
+	identityResolver *identity.Resolver,
+	identityServing *identity.Serving,
 ) (*APIReconciler, error) {
 	c := &APIReconciler{
 		kcpClusterClient: kcpClusterClient,
@@ -86,6 +90,9 @@ func NewAPIReconciler(
 
 		createAPIDefinition:           createAPIDefinition,
 		createAPIBindingAPIDefinition: createAPIBindingAPIDefinition,
+		checkIdentity: func(export *apisv1alpha2.APIExport) error {
+			return identityServing.Check(holders.APIExport{APIExport: export})
+		},
 
 		apiSets: map[dynamiccontext.APIDomainKey]apidefinition.APIDefinitionSet{},
 	}
@@ -111,6 +118,20 @@ func NewAPIReconciler(
 			c.enqueueAPIExport(tombstone.Obj[*apisv1alpha2.APIExport](obj), logger)
 		},
 	})
+
+	if identityServing.Enabled() {
+		// Whether an APIExport is served depends on the other holders of its identity.
+		identityResolver.Subscribe(func(identityHash string) {
+			exports, err := indexers.ByIndex[*apisv1alpha2.APIExport](c.apiExportIndexer, indexers.APIExportByIdentity, identityHash)
+			if err != nil {
+				utilruntime.HandleError(err)
+				return
+			}
+			for _, export := range exports {
+				c.enqueueAPIExport(export, logger.WithValues("reason", "holder of its identity changed"))
+			}
+		})
+	}
 
 	_, _ = apiResourceSchemaInformer.Informer().AddEventHandler(events.WithoutSyncs(cache.ResourceEventHandlerFuncs{
 		AddFunc: func(obj interface{}) {
@@ -140,6 +161,8 @@ type APIReconciler struct {
 
 	createAPIDefinition           CreateAPIDefinitionFunc
 	createAPIBindingAPIDefinition func(ctx context.Context, apibindingVersion string, clusterName logicalcluster.Name, apiExportName string) (apidefinition.APIDefinition, error)
+	// checkIdentity returns nil when the APIExport may serve its identity.
+	checkIdentity func(apiExport *apisv1alpha2.APIExport) error
 
 	mutex   sync.RWMutex // protects the map, not the values!
 	apiSets map[dynamiccontext.APIDomainKey]apidefinition.APIDefinitionSet

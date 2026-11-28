@@ -88,6 +88,7 @@ func TestLabelsForIgnoresDeletingAPIBinding(t *testing.T) {
 				},
 				getAPIBinding: func(logicalcluster.Name, string) (*apisv1alpha2.APIBinding, error) { return binding, nil },
 				getAPIExport:  func(logicalcluster.Path, string) (*apisv1alpha2.APIExport, error) { return export, nil },
+				checkIdentity: func(*apisv1alpha2.APIExport) error { return nil },
 			}
 
 			got, err := l.LabelsFor(t.Context(), logicalcluster.Name("consumer"), secrets, "db-credentials", nil)

@@ -29,6 +29,7 @@ import (
 	kcpinformers "github.com/kcp-dev/sdk/client/informers/externalversions"
 
 	"github.com/kcp-dev/kcp/pkg/contextmanager"
+	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/pkg/objectcount"
 	"github.com/kcp-dev/kcp/pkg/reconciler/dynamicrestmapper"
 )
@@ -232,5 +233,21 @@ func NewClusterContextManagerInitializer(mgr *contextmanager.Manager[logicalclus
 func (i *clusterContextManagerInitializer) Initialize(plugin admission.Interface) {
 	if wants, ok := plugin.(WantsClusterContextManager); ok {
 		wants.SetClusterContextManager(i.clusterContextManager)
+	}
+}
+
+// NewIdentityServingInitializer returns an admission plugin initializer that
+// injects the identity serving into admission plugins.
+func NewIdentityServingInitializer(serving *identity.Serving) *identityServingInitializer {
+	return &identityServingInitializer{serving: serving}
+}
+
+type identityServingInitializer struct {
+	serving *identity.Serving
+}
+
+func (i *identityServingInitializer) Initialize(plugin admission.Interface) {
+	if wants, ok := plugin.(WantsIdentityServing); ok {
+		wants.SetIdentityServing(i.serving)
 	}
 }

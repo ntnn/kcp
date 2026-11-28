@@ -79,12 +79,12 @@ import (
 	"github.com/kcp-dev/kcp/pkg/contextmanager"
 	kcpfeatures "github.com/kcp-dev/kcp/pkg/features"
 	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/kcp/pkg/identity/holders"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/informer"
 	"github.com/kcp-dev/kcp/pkg/logging"
 	"github.com/kcp-dev/kcp/pkg/network"
 	"github.com/kcp-dev/kcp/pkg/objectcount"
-	"github.com/kcp-dev/kcp/pkg/reconciler/apis/apiexport"
 	"github.com/kcp-dev/kcp/pkg/reconciler/dynamicrestmapper"
 	"github.com/kcp-dev/kcp/pkg/reconciler/migration/logicalclustermigration"
 	"github.com/kcp-dev/kcp/pkg/server/aggregatingcrdversiondiscovery"
@@ -165,6 +165,8 @@ type ExtraConfig struct {
 	// IdentityResolver answers which holders may serve an API identity.
 	// It is used with the IdentityStatements feature gate only.
 	IdentityResolver *identity.Resolver
+	// IdentityServing tells the serving paths which holders may serve an API identity.
+	IdentityServing *identity.Serving
 
 	// URL getters depending on genericspiserver.ExternalAddress which is initialized on server run
 	ShardBaseURL             func() string
@@ -361,11 +363,14 @@ func NewConfig(ctx context.Context, opts kcpserveroptions.CompletedOptions) (*Co
 		resyncPeriod,
 	)
 	c.IdentityResolver = identity.NewResolver(nil)
-	apiexport.RegisterHolders(
+	holders.RegisterAPIExports(
 		c.IdentityResolver,
 		c.KcpSharedInformerFactory.Apis().V1alpha2().APIExports(),
 		c.CacheKcpSharedInformerFactory.Apis().V1alpha2().APIExports(),
 	)
+	c.IdentityServing = identity.NewServing(c.IdentityResolver, func() bool {
+		return kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.IdentityStatements)
+	})
 	c.DeepSARClient, err = kcpkubernetesclientset.NewForConfig(authorization.WithDeepSARConfig(rest.CopyConfig(c.GenericConfig.LoopbackClientConfig)))
 	if err != nil {
 		return nil, err
@@ -721,6 +726,7 @@ func NewConfig(ctx context.Context, opts kcpserveroptions.CompletedOptions) (*Co
 		kcpadmissioninitializers.NewDynamicClusterClientInitializer(c.DynamicClusterClient),
 		kcpadmissioninitializers.NewDynamicRESTMapperInitializer(c.DynamicRESTMapper),
 		kcpadmissioninitializers.NewClusterContextManagerInitializer(c.ClusterContextManager),
+		kcpadmissioninitializers.NewIdentityServingInitializer(c.IdentityServing),
 	}
 
 	c.ShardBaseURL = func() string {
@@ -816,6 +822,7 @@ func NewConfig(ctx context.Context, opts kcpserveroptions.CompletedOptions) (*Co
 		workspaceLister:   c.KcpSharedInformerFactory.Tenancy().V1alpha1().Workspaces().Lister(),
 		apiBindingLister:  c.KcpSharedInformerFactory.Apis().V1alpha2().APIBindings().Lister(),
 		apiBindingIndexer: c.KcpSharedInformerFactory.Apis().V1alpha2().APIBindings().Informer().GetIndexer(),
+		checkIdentity:     c.IdentityServing.CheckBound,
 		getAPIExportByPath: func(clusterPath logicalcluster.Path, name string) (*apisv1alpha2.APIExport, error) {
 			return indexers.ByPathAndNameWithFallback[*apisv1alpha2.APIExport](
 				apisv1alpha2.Resource("apiexports"),

@@ -40,8 +40,11 @@ import (
 	apisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	corev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
+
+	"github.com/kcp-dev/kcp/pkg/identity"
 )
 
 func TestReconcileNew(t *testing.T) {
@@ -184,10 +187,11 @@ func TestReconcileBinding(t *testing.T) {
 	uid2 := withName(newCRD("someresources.anothergroup", "todays"), "uid2")
 
 	type wantAPIExportValid struct {
-		invalidReference bool
-		notFound         bool
-		internalError    bool
-		valid            bool
+		invalidReference  bool
+		notFound          bool
+		internalError     bool
+		identityNotServed bool
+		valid             bool
 	}
 	type wantInitialBindingComplete struct {
 		internalError          bool
@@ -202,6 +206,7 @@ func TestReconcileBinding(t *testing.T) {
 		// input objects
 		apiBinding                *apisv1alpha2.APIBinding
 		getAPIExportError         error
+		checkIdentityError        error
 		getAPIResourceSchemaError error
 		existingAPIBindings       []*apisv1alpha2.APIBinding
 		logicalCluster            *corev1alpha1.LogicalCluster
@@ -279,6 +284,29 @@ func TestReconcileBinding(t *testing.T) {
 			wantAPIExportValid: wantAPIExportValid{
 				valid: false,
 			},
+		},
+		// S1
+		"APIExport may not serve its identity": {
+			apiBinding:         binding.Build(),
+			checkIdentityError: fmt.Errorf("no member: %w", identity.ErrNotMember),
+			wantAPIExportValid: wantAPIExportValid{
+				identityNotServed: true,
+			},
+		},
+		"APIExport needs signed statements on a shard without them": {
+			apiBinding:         binding.Build(),
+			checkIdentityError: fmt.Errorf("joined by hash: %w", identity.ErrNeedsStatements),
+			wantAPIExportValid: wantAPIExportValid{
+				identityNotServed: true,
+			},
+		},
+		"identity of the APIExport cannot be resolved": {
+			apiBinding:         binding.Build(),
+			checkIdentityError: identity.ErrNotSynced,
+			wantAPIExportValid: wantAPIExportValid{
+				identityNotServed: true,
+			},
+			wantError: true,
 		},
 		"No LogicalCluster": {
 			apiBinding: binding.Build(),
@@ -684,6 +712,9 @@ func TestReconcileBinding(t *testing.T) {
 					require.Equal(t, "org:some-workspace", path.String())
 					return apiExports[name], tc.getAPIExportError
 				},
+				checkIdentity: func(*apisv1alpha2.APIExport) error {
+					return tc.checkIdentityError
+				},
 				getAPIResourceSchema: func(clusterName logicalcluster.Name, name string) (*apisv1alpha1.APIResourceSchema, error) {
 					if tc.getAPIResourceSchemaError != nil {
 						return nil, tc.getAPIResourceSchemaError
@@ -786,6 +817,15 @@ func TestReconcileBinding(t *testing.T) {
 					Severity: conditionsv1alpha1.ConditionSeverityError,
 					Reason:   apisv1alpha2.InternalErrorReason,
 				})
+			}
+			if tc.wantAPIExportValid.identityNotServed {
+				requireConditionMatches(t, tc.apiBinding, &conditionsv1alpha1.Condition{
+					Type:     apisv1alpha2.APIExportValid,
+					Status:   corev1.ConditionFalse,
+					Severity: conditionsv1alpha1.ConditionSeverityWarning,
+					Reason:   identityv1alpha1.IdentityNotServedReason,
+				})
+				require.Empty(t, tc.apiBinding.Status.BoundResources, "nothing is bound from an export that may not serve its identity")
 			}
 			if tc.wantAPIExportValid.valid {
 				requireConditionMatches(t, tc.apiBinding, conditions.TrueCondition(apisv1alpha2.APIExportValid))

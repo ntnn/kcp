@@ -35,12 +35,16 @@ import (
 	apisv1alpha2informers "github.com/kcp-dev/sdk/client/informers/externalversions/apis/v1alpha2"
 	dynamiccontext "github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/context"
 
+	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/kcp/pkg/identity/holders"
 	"github.com/kcp-dev/kcp/pkg/permissionclaim"
 )
 
 type boundAPIAuthorizer struct {
 	getAPIExport          func(clusterName, apiExportName string) (*apisv1alpha2.APIExport, error)
 	getAPIBindingByExport func(clusterName, apiExportName, apiExportCluster string) (*apisv1alpha2.APIBinding, error)
+	// checkIdentity returns nil when the APIExport may serve its identity.
+	checkIdentity func(apiExport *apisv1alpha2.APIExport) error
 
 	delegate authorizer.Authorizer
 }
@@ -49,7 +53,7 @@ const wildcardVerb = "*"
 
 var readOnlyVerbs = []string{"get", "list", "watch"}
 
-func NewBoundAPIAuthorizer(delegate authorizer.Authorizer, apiBindingInformer apisv1alpha2informers.APIBindingClusterInformer, apiExportInformer apisv1alpha2informers.APIExportClusterInformer, kubeClusterClient kcpkubernetesclientset.ClusterInterface) authorizer.Authorizer {
+func NewBoundAPIAuthorizer(delegate authorizer.Authorizer, apiBindingInformer apisv1alpha2informers.APIBindingClusterInformer, apiExportInformer apisv1alpha2informers.APIExportClusterInformer, kubeClusterClient kcpkubernetesclientset.ClusterInterface, identityServing *identity.Serving) authorizer.Authorizer {
 	apiExportLister := apiExportInformer.Lister()
 	apiBindingLister := apiBindingInformer.Lister()
 
@@ -57,6 +61,9 @@ func NewBoundAPIAuthorizer(delegate authorizer.Authorizer, apiBindingInformer ap
 		delegate: delegate,
 		getAPIExport: func(clusterName, apiExportName string) (*apisv1alpha2.APIExport, error) {
 			return apiExportLister.Cluster(logicalcluster.Name(clusterName)).Get(apiExportName)
+		},
+		checkIdentity: func(apiExport *apisv1alpha2.APIExport) error {
+			return identityServing.Check(holders.APIExport{APIExport: apiExport})
 		},
 		getAPIBindingByExport: func(clusterName, apiExportName, apiExportCluster string) (*apisv1alpha2.APIBinding, error) {
 			bindings, err := apiBindingLister.Cluster(logicalcluster.Name(clusterName)).List(labels.Everything())
@@ -105,12 +112,6 @@ func (a *boundAPIAuthorizer) Authorize(ctx context.Context, attr authorizer.Attr
 		return authorizer.DecisionNoOpinion, "", fmt.Errorf("error getting valid cluster from context: %w", err)
 	}
 
-	if targetCluster.Wildcard || attr.GetResource() == "" {
-		// if the target is the wildcard cluster or it's a non-resource URL request,
-		// we can skip checking the APIBinding in the target cluster.
-		return a.delegate.Authorize(ctx, attr)
-	}
-
 	apiDomainKey := dynamiccontext.APIDomainKeyFrom(ctx)
 	parts := strings.Split(string(apiDomainKey), "/")
 	if len(parts) < 2 {
@@ -124,6 +125,20 @@ func (a *boundAPIAuthorizer) Authorize(ctx context.Context, attr authorizer.Attr
 	}
 	if err != nil {
 		return authorizer.DecisionNoOpinion, "", err
+	}
+
+	// An export that may not serve its identity gets at nothing through its virtual workspace,
+	// in one workspace or in all of them.
+	if apiExport.Status.IdentityHash != "" {
+		if err := a.checkIdentity(apiExport); err != nil {
+			return authorizer.DecisionDeny, "API export may not serve its identity", nil //nolint:nilerr // this is on purpose, we want to deny, not return a server error
+		}
+	}
+
+	if targetCluster.Wildcard || attr.GetResource() == "" {
+		// if the target is the wildcard cluster or it's a non-resource URL request,
+		// we can skip checking the APIBinding in the target cluster.
+		return a.delegate.Authorize(ctx, attr)
 	}
 
 	apiBinding, err := a.getAPIBindingByExport(targetCluster.Name.String(), apiExportName, apiExportCluster)

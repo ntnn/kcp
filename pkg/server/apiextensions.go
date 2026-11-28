@@ -18,6 +18,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -41,6 +42,8 @@ import (
 	apisv1alpha2listers "github.com/kcp-dev/sdk/client/listers/apis/v1alpha2"
 	tenancyv1alpha1listers "github.com/kcp-dev/sdk/client/listers/tenancy/v1alpha1"
 
+	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/kcp/pkg/identity/holders"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/logging"
 	"github.com/kcp-dev/kcp/pkg/reconciler/apis/apibinding"
@@ -66,6 +69,33 @@ type apiBindingAwareCRDClusterLister struct {
 	apiBindingLister  apisv1alpha2listers.APIBindingClusterLister
 
 	getAPIExportByPath func(clusterPath logicalcluster.Path, name string) (*apisv1alpha2.APIExport, error)
+	// checkIdentity returns nil when the APIExport at the reference may serve the identity.
+	checkIdentity func(identityHash string, reference identity.HolderReference) error
+}
+
+// checkServedIdentity returns nil when a resource of the binding may be served in the workspace of the binding.
+// A binding that is being deleted is served whatever its APIExport is: it is served for deletion only,
+// and without that its objects could not be removed.
+func (c *apiBindingAwareCRDClusterLister) checkServedIdentity(apiBinding *apisv1alpha2.APIBinding, identityHash string) error {
+	if !apiBinding.DeletionTimestamp.IsZero() {
+		return nil
+	}
+	return c.checkBoundIdentity(apiBinding, identityHash)
+}
+
+// isNotMember reports whether an identity check ended with the answer that the APIExport is no member,
+// as opposed to no answer at all.
+func isNotMember(err error) bool {
+	return errors.Is(err, identity.ErrNotMember)
+}
+
+// checkBoundIdentity returns nil when the APIExport of the binding may serve the identity a resource was bound with.
+// Objects of a resource that was bound from another export would end up among the objects of the identity.
+func (c *apiBindingAwareCRDClusterLister) checkBoundIdentity(apiBinding *apisv1alpha2.APIBinding, identityHash string) error {
+	if identityHash == "" {
+		return nil
+	}
+	return c.checkIdentity(identityHash, holders.APIExportReference(logicalcluster.Name(apiBinding.Status.APIExportClusterName), apiBinding.Spec.Reference.Export.Name))
 }
 
 func (c *apiBindingAwareCRDClusterLister) Cluster(name logicalcluster.Name) kcp.ClusterAwareCRDLister {
@@ -158,6 +188,11 @@ func (c *apiBindingAwareCRDLister) List(ctx context.Context, selector labels.Sel
 			if seen.Has(crdName(crd)) {
 				// Came from system
 				logger.Info("skipping APIBinding CRD because it came in via system CRDs")
+				continue
+			}
+
+			if err := c.checkServedIdentity(apiBinding, boundResource.Schema.IdentityHash); err != nil {
+				logger.V(4).Info("skipping APIBinding CRD because its APIExport may not serve the identity", "reason", err.Error())
 				continue
 			}
 
@@ -392,7 +427,29 @@ func (c *apiBindingAwareCRDLister) getForIdentityWildcard(ctx context.Context, n
 
 	// TODO(ncdc): if there are multiple bindings that match on identity/group/resource, do we need to consider some
 	// sort of greatest-common-denominator for the CRD/schema?
-	apiBinding := apiBindings[0].(*apisv1alpha2.APIBinding)
+	//
+	// The schema of the identity is taken from a binding whose APIExport may serve the identity.
+	var apiBinding *apisv1alpha2.APIBinding
+	undecided := false
+	for _, obj := range apiBindings {
+		candidate := obj.(*apisv1alpha2.APIBinding)
+		if err := c.checkBoundIdentity(candidate, identity); err != nil {
+			logger.V(4).Info("skipping APIBinding because its APIExport may not serve the identity", "reason", err.Error())
+			if !isNotMember(err) {
+				undecided = true
+			}
+			continue
+		}
+		apiBinding = candidate
+		break
+	}
+	if apiBinding == nil && undecided {
+		return nil, apierrors.NewServiceUnavailable(fmt.Sprintf("%s is currently unavailable", name))
+	}
+	if apiBinding == nil {
+		// Nothing here was bound from an export that may serve the identity: as if nothing was bound at all.
+		return nil, apierrors.NewNotFound(apiextensionsv1.Resource("customresourcedefinitions"), name)
+	}
 
 	var boundCRDName string
 	// Bound resources with no storage versions don't use the CRD storage,
@@ -482,6 +539,11 @@ func (c *apiBindingAwareCRDLister) get(ctx context.Context, clusterName logicalc
 			matchingIdentity := identity == "" || boundResource.Schema.IdentityHash == identity
 
 			if boundResource.Group == group && boundResource.Resource == resource && matchingIdentity {
+				if err := c.checkServedIdentity(apiBinding, boundResource.Schema.IdentityHash); err != nil {
+					// Unavailable, not gone: the resource is served again when the export may serve the identity again.
+					return nil, apierrors.NewServiceUnavailable(fmt.Sprintf("%s is currently unavailable: %v", name, err))
+				}
+
 				crd, err = c.crdLister.Cluster(apibinding.SystemBoundCRDsClusterName).Get(boundResource.Schema.UID)
 				if err != nil && apierrors.IsNotFound(err) {
 					// If we got here, it means there is supposed to be a CRD coming from an APIBinding, but

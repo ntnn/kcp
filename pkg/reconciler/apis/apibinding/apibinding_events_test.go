@@ -55,7 +55,7 @@ func TestCRDDeleteHandler(t *testing.T) {
 				factory.Apis().V1alpha2().APIExports(), factory.Apis().V1alpha1().APIResourceSchemas(),
 				factory.Apis().V1alpha1().APIConversions(), factory.Core().V1alpha1().LogicalClusters(),
 				factory.Apis().V1alpha2().APIExports(), factory.Apis().V1alpha1().APIResourceSchemas(),
-				factory.Apis().V1alpha1().APIConversions(), &recordingCRDInformer{informer: crds}, "root")
+				factory.Apis().V1alpha1().APIConversions(), &recordingCRDInformer{informer: crds}, "root", nil, nil)
 			require.NoError(t, err)
 			t.Cleanup(c.queue.ShutDown)
 			crd := &apiextensionsv1.CustomResourceDefinition{ObjectMeta: metav1.ObjectMeta{
