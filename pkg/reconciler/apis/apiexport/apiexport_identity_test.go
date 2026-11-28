@@ -37,6 +37,7 @@ import (
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
 
 	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/kcp/pkg/identity/holder"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 )
 
@@ -62,7 +63,7 @@ func newIdentityFixture(t *testing.T, exports ...*apisv1alpha2.APIExport) *ident
 		require.NoError(t, local.Add(export))
 	}
 	resolver := identity.NewResolver(nil)
-	resolver.Register(HolderLookup(local, global))
+	resolver.Register(holder.APIExports(local, global))
 
 	getSecret := func(_ context.Context, _ logicalcluster.Name, namespace, name string) (*corev1.Secret, error) {
 		secret, found := fixture.secrets[namespace+"/"+name]
@@ -210,58 +211,6 @@ func TestReconcile_withoutKeyEventIdentities(t *testing.T) {
 		assert.True(t, conditions.IsFalse(native, apisv1alpha2.APIExportIdentityValid))
 		assert.Empty(t, native.Status.IdentityHash)
 	})
-}
-
-func TestHolderLookup(t *testing.T) {
-	t.Parallel()
-
-	newIndexer := func(exports ...*apisv1alpha2.APIExport) cache.Indexer {
-		indexer := cache.NewIndexer(
-			func(obj any) (string, error) {
-				export, _ := obj.(*apisv1alpha2.APIExport)
-				return logicalcluster.From(export).String() + "/" + export.Name, nil
-			},
-			cache.Indexers{indexers.APIExportByIdentity: indexers.IndexAPIExportByIdentity},
-		)
-		for _, export := range exports {
-			require.NoError(t, indexer.Add(export))
-		}
-		return indexer
-	}
-	withHash := func(export *apisv1alpha2.APIExport, hash, version string) *apisv1alpha2.APIExport {
-		export.Status.IdentityHash = hash
-		export.ResourceVersion = version
-		return export
-	}
-
-	local := newIndexer(
-		withHash(newExport("here", "widgets"), "h1", "local"),
-		withHash(newExport("here", "other"), "h2", "local"),
-	)
-	global := newIndexer(
-		withHash(newExport("here", "widgets"), "h1", "replica"),
-		withHash(newExport("there", "widgets"), "h1", "replica"),
-	)
-
-	holders, err := HolderLookup(local, global)("h1")
-	require.NoError(t, err)
-	require.Len(t, holders, 2, "the replica of a local APIExport is not a second holder")
-
-	versions := map[string]string{}
-	for _, holder := range holders {
-		versions[holder.Reference().Cluster] = holder.Meta().GetResourceVersion()
-	}
-	assert.Equal(t, map[string]string{
-		"here":  "local",
-		"there": "replica",
-	}, versions, "the local copy is preferred over its replica")
-
-	holders, err = HolderLookup(local, global)("unknown")
-	require.NoError(t, err)
-	assert.Empty(t, holders)
-
-	_, err = HolderLookup(cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{}), global)("h1")
-	require.Error(t, err, "an indexer without the identity index is an error")
 }
 
 func TestIndexByIdentityInterest(t *testing.T) {

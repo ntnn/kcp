@@ -17,9 +17,10 @@ limitations under the License.
 package apireconciler
 
 import (
+	"cmp"
 	"context"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -37,6 +38,7 @@ import (
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/apidefinition"
 	dynamiccontext "github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/context"
 
+	"github.com/kcp-dev/kcp/pkg/identity/holder"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/logging"
 	"github.com/kcp-dev/kcp/pkg/virtual/apiexport/schemas"
@@ -47,7 +49,14 @@ func (c *APIReconciler) reconcile(ctx context.Context, apiExport *apisv1alpha2.A
 	logger := klog.FromContext(ctx)
 	ctx = klog.NewContext(ctx, logger)
 
-	if apiExport == nil || apiExport.Status.IdentityHash == "" {
+	// An APIExport that is no member of the identity it claims is served nothing:
+	// its virtual workspace would read every object stored under that identity.
+	member, err := c.servesIdentity(apiExport)
+	if err != nil {
+		return err
+	}
+
+	if apiExport == nil || apiExport.Status.IdentityHash == "" || !member {
 		c.mutex.RLock()
 		_, found := c.apiSets[apiDomainKey]
 		c.mutex.RUnlock()
@@ -146,7 +155,7 @@ func (c *APIReconciler) reconcile(ctx context.Context, apiExport *apisv1alpha2.A
 		logger = logger.WithValues("identity", pc.IdentityHash)
 
 		logger.V(4).Info("getting APIExports by identity")
-		exports, err := c.apiExportIndexer.ByIndex(indexers.APIExportByIdentity, pc.IdentityHash)
+		exports, err := c.exportsForIdentity(pc.IdentityHash)
 		if err != nil {
 			return err
 		}
@@ -156,15 +165,8 @@ func (c *APIReconciler) reconcile(ctx context.Context, apiExport *apisv1alpha2.A
 		// there might be multiple exports with the same identity hash all exporting the same GR.
 		// This is fine. Same identity means same owner. They have to ensure the schemas are compatible.
 		// The kcp server resource handlers will make sure the right structural schemas are applied. Here,
-		// we can just pick one. To make it deterministic, we sort the exports.
-		sort.Slice(exports, func(i, j int) bool {
-			a := exports[i].(*apisv1alpha2.APIExport)
-			b := exports[j].(*apisv1alpha2.APIExport)
-			return a.Name < b.Name && logicalcluster.From(a).String() < logicalcluster.From(b).String()
-		})
-
-		for _, obj := range exports {
-			export := obj.(*apisv1alpha2.APIExport)
+		// we can just pick one. To make it deterministic, the exports are sorted.
+		for _, export := range exports {
 			logger := logger.WithValues(logging.FromPrefix("candidateAPIExport", export)...)
 			logger.V(4).Info("getting APIResourceSchemas for candidate APIExport")
 			candidates, err := c.getSchemasFromAPIExport(ctx, export)
@@ -362,4 +364,37 @@ func builtInSchemaWithClusterAnnotation(clusterName logicalcluster.Name, gr sche
 	shallow.Annotations[logicalcluster.AnnotationKey] = clusterName.String()
 
 	return &shallow, nil
+}
+
+// servesIdentity tells whether apiExport is a member of the identity its status claims.
+// Without the KeyEventIdentities feature gate the hash in its status is all there is.
+func (c *APIReconciler) servesIdentity(apiExport *apisv1alpha2.APIExport) (bool, error) {
+	if apiExport == nil || apiExport.Status.IdentityHash == "" {
+		return false, nil
+	}
+	if c.identityResolver == nil {
+		return true, nil
+	}
+	return holder.IsMember(c.identityResolver, apiExport)
+}
+
+// exportsForIdentity returns the APIExports with the identity hash, sorted by logical
+// cluster then name. With the KeyEventIdentities feature gate only those that are
+// members of the identity: any APIExport can claim a hash that is public.
+func (c *APIReconciler) exportsForIdentity(identityHash string) ([]*apisv1alpha2.APIExport, error) {
+	exports, err := indexers.ByIndex[*apisv1alpha2.APIExport](c.apiExportIndexer, indexers.APIExportByIdentity, identityHash)
+	if err != nil {
+		return nil, err
+	}
+	if c.identityResolver != nil {
+		return holder.Members(c.identityResolver, identityHash, exports)
+	}
+
+	slices.SortFunc(exports, func(a, b *apisv1alpha2.APIExport) int {
+		return cmp.Or(
+			cmp.Compare(logicalcluster.From(a).String(), logicalcluster.From(b).String()),
+			cmp.Compare(a.Name, b.Name),
+		)
+	})
+	return exports, nil
 }

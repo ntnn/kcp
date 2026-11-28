@@ -39,6 +39,7 @@ import (
 	virtualworkspacesoptions "github.com/kcp-dev/kcp/cmd/virtual-workspaces/options"
 	kcpfeatures "github.com/kcp-dev/kcp/pkg/features"
 	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/kcp/pkg/identity/holder"
 	"github.com/kcp-dev/kcp/pkg/logging"
 	apiexportbuilder "github.com/kcp-dev/kcp/pkg/virtual/apiexport/builder"
 )
@@ -97,7 +98,7 @@ func (c *controller) reconcile(ctx context.Context, apiExport *apisv1alpha2.APIE
 		c.reconcileIdentity(ctx, apiExport)
 	} else {
 		finalizers := slices.Clone(apiExport.Finalizers)
-		if err := c.identityReconciler.Reconcile(ctx, NewHolder(apiExport)); err != nil {
+		if err := c.identityReconciler.Reconcile(ctx, holder.ForAPIExport(apiExport)); err != nil {
 			return err
 		}
 		// Metadata and status are never committed together.

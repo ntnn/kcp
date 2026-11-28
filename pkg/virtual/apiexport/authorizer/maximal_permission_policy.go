@@ -36,6 +36,8 @@ import (
 	dynamiccontext "github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/context"
 
 	"github.com/kcp-dev/kcp/pkg/authorization/delegated"
+	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/kcp/pkg/identity/holder"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/permissionclaim"
 )
@@ -44,6 +46,26 @@ type maximalPermissionAuthorizer struct {
 	getAPIExport            func(clusterName, apiExportName string) (*apisv1alpha2.APIExport, error)
 	newDeepSARAuthorizer    func(clusterName logicalcluster.Name) (authorizer.Authorizer, error)
 	getAPIExportsByIdentity func(identityHash string) ([]*apisv1alpha2.APIExport, error)
+	// getIdentityMembers returns the API exports of candidates that serve the identity.
+	getIdentityMembers func(identityHash string, candidates []*apisv1alpha2.APIExport) ([]*apisv1alpha2.APIExport, error)
+}
+
+// memberFilter returns the function that picks the API exports that serve an identity.
+func memberFilter(identityResolver *identity.Resolver) func(string, []*apisv1alpha2.APIExport) ([]*apisv1alpha2.APIExport, error) {
+	if identityResolver != nil {
+		return func(identityHash string, candidates []*apisv1alpha2.APIExport) ([]*apisv1alpha2.APIExport, error) {
+			return holder.Members(identityResolver, identityHash, candidates)
+		}
+	}
+	return func(_ string, candidates []*apisv1alpha2.APIExport) ([]*apisv1alpha2.APIExport, error) {
+		valid := make([]*apisv1alpha2.APIExport, 0, len(candidates))
+		for _, candidate := range candidates {
+			if conditions.IsTrue(candidate, apisv1alpha2.APIExportIdentityValid) {
+				valid = append(valid, candidate)
+			}
+		}
+		return valid, nil
+	}
 }
 
 // NewMaximalPermissionAuthorizer creates an authorizer that checks the maximal permission policy
@@ -52,7 +74,10 @@ type maximalPermissionAuthorizer struct {
 //
 // If the request is a cluster request the authorizer skips authorization if the request is not for a bound resource.
 // If the request is a wildcard request this check is skipped because no unique API binding can be determined.
-func NewMaximalPermissionAuthorizer(deepSARClient kcpkubernetesclientset.ClusterInterface, apiExportInformer apisv1alpha2informers.APIExportClusterInformer) authorizer.Authorizer {
+//
+// identityResolver verifies which API exports serve an identity. It is nil without the
+// KeyEventIdentities feature gate, the IdentityValid condition of an API export counts then.
+func NewMaximalPermissionAuthorizer(deepSARClient kcpkubernetesclientset.ClusterInterface, apiExportInformer apisv1alpha2informers.APIExportClusterInformer, identityResolver *identity.Resolver) authorizer.Authorizer {
 	apiExportLister := apiExportInformer.Lister()
 	apiExportIndexer := apiExportInformer.Informer().GetIndexer()
 
@@ -63,6 +88,7 @@ func NewMaximalPermissionAuthorizer(deepSARClient kcpkubernetesclientset.Cluster
 		getAPIExportsByIdentity: func(identityHash string) ([]*apisv1alpha2.APIExport, error) {
 			return indexers.ByIndex[*apisv1alpha2.APIExport](apiExportIndexer, indexers.APIExportByIdentity, identityHash)
 		},
+		getIdentityMembers: memberFilter(identityResolver),
 		newDeepSARAuthorizer: func(clusterName logicalcluster.Name) (authorizer.Authorizer, error) {
 			return delegated.NewDelegatedAuthorizer(clusterName, deepSARClient, delegated.Options{})
 		},
@@ -105,15 +131,13 @@ func (a *maximalPermissionAuthorizer) Authorize(ctx context.Context, attr author
 		return authorizer.DecisionNoOpinion, "", fmt.Errorf("error getting API export identity: %q: %w", claimedIdentityHash, err)
 	}
 
-	// only apply MaximalPermissionPolicies from APIExports with valid
-	// identity hashes, otherwise anyone can create an APIExport with
+	// only apply MaximalPermissionPolicies from APIExports that serve the
+	// identity, otherwise anyone can create an APIExport with
 	// the publicly known identity hash and apply a stricter
 	// MaximalPermissionPolicy than the actual provider intends.
-	apiExportsProvidingClaimedResources := make([]*apisv1alpha2.APIExport, 0, len(candidates))
-	for _, candidate := range candidates {
-		if conditions.IsTrue(candidate, apisv1alpha2.APIExportIdentityValid) {
-			apiExportsProvidingClaimedResources = append(apiExportsProvidingClaimedResources, candidate)
-		}
+	apiExportsProvidingClaimedResources, err := a.getIdentityMembers(claimedIdentityHash, candidates)
+	if err != nil {
+		return authorizer.DecisionNoOpinion, "", fmt.Errorf("error resolving API export identity: %q: %w", claimedIdentityHash, err)
 	}
 
 	if len(apiExportsProvidingClaimedResources) == 0 {

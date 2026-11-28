@@ -55,6 +55,9 @@ import (
 	corev1alpha1informers "github.com/kcp-dev/sdk/client/informers/externalversions/core/v1alpha1"
 	apisv1alpha1listers "github.com/kcp-dev/sdk/client/listers/apis/v1alpha1"
 
+	kcpfeatures "github.com/kcp-dev/kcp/pkg/features"
+	"github.com/kcp-dev/kcp/pkg/identity"
+	"github.com/kcp-dev/kcp/pkg/identity/holder"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/informer"
 	"github.com/kcp-dev/kcp/pkg/logging"
@@ -87,6 +90,7 @@ func NewController(
 	globalAPIConversionInformer apisv1alpha1informers.APIConversionClusterInformer,
 	crdInformer kcpapiextensionsv1informers.CustomResourceDefinitionClusterInformer,
 	shardName string,
+	identityResolver *identity.Resolver,
 ) (*controller, error) {
 	c := &controller{
 		queue: workqueue.NewTypedRateLimitingQueueWithConfig(
@@ -149,6 +153,17 @@ func NewController(
 		getAPIExportsByIdentity: func(identityHash string) ([]*apisv1alpha2.APIExport, error) {
 			return indexers.ByIndexWithFallback[*apisv1alpha2.APIExport](apiExportInformer.Informer().GetIndexer(), globalAPIExportInformer.Informer().GetIndexer(), indexers.APIExportByIdentity, identityHash)
 		},
+		listAPIExportsWithIdentity: func(identityHash string) ([]*apisv1alpha2.APIExport, error) {
+			var exports []*apisv1alpha2.APIExport
+			for _, indexer := range []cache.Indexer{apiExportInformer.Informer().GetIndexer(), globalAPIExportInformer.Informer().GetIndexer()} {
+				found, err := indexers.ByIndex[*apisv1alpha2.APIExport](indexer, indexers.APIExportByIdentity, identityHash)
+				if err != nil {
+					return nil, err
+				}
+				exports = append(exports, found...)
+			}
+			return exports, nil
+		},
 
 		getAPIResourceSchema: informer.NewScopedGetterWithFallback[*apisv1alpha1.APIResourceSchema, apisv1alpha1listers.APIResourceSchemaLister](apiResourceSchemaInformer.Lister(), globalAPIResourceSchemaInformer.Lister()),
 
@@ -202,6 +217,21 @@ func NewController(
 		),
 		countedAPIBindings:          make(map[string]string),
 		countedAPIBindingConditions: make(map[string]map[string]string),
+	}
+
+	if kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.KeyEventIdentities) {
+		c.isIdentityMember = func(apiExport *apisv1alpha2.APIExport) (bool, error) {
+			return holder.IsMember(identityResolver, apiExport)
+		}
+		// Any APIExport can claim a hash, it is public. Only those the log of the
+		// identity makes members count, on this shard and on the others.
+		c.getAPIExportsByIdentity = func(identityHash string) ([]*apisv1alpha2.APIExport, error) {
+			exports, err := c.listAPIExportsWithIdentity(identityHash)
+			if err != nil {
+				return nil, err
+			}
+			return holder.Members(identityResolver, identityHash, exports)
+		}
 	}
 
 	logger := logging.WithReconciler(klog.Background(), ControllerName)
@@ -357,6 +387,12 @@ type controller struct {
 	getAPIExportByPath      func(path logicalcluster.Path, name string) (*apisv1alpha2.APIExport, error)
 	getAPIExportsBySchema   func(schema *apisv1alpha1.APIResourceSchema) ([]*apisv1alpha2.APIExport, error)
 	getAPIExportsByIdentity func(identityHash string) ([]*apisv1alpha2.APIExport, error)
+	// isIdentityMember tells whether an APIExport serves the identity its status claims.
+	// It is nil without the KeyEventIdentities feature gate.
+	isIdentityMember func(apiExport *apisv1alpha2.APIExport) (bool, error)
+	// listAPIExportsWithIdentity returns every APIExport whose status has the identity hash,
+	// member or not, on this shard and on the others.
+	listAPIExportsWithIdentity func(identityHash string) ([]*apisv1alpha2.APIExport, error)
 
 	getAPIResourceSchema func(clusterName logicalcluster.Name, name string) (*apisv1alpha1.APIResourceSchema, error)
 
@@ -393,14 +429,28 @@ func (c *controller) enqueueAPIBinding(apiBinding *apisv1alpha2.APIBinding, logg
 
 // enqueueAPIExport enqueues maps an APIExport to APIBindings for enqueuing.
 func (c *controller) enqueueAPIExport(export *apisv1alpha2.APIExport, logger logr.Logger, logSuffix string) {
-	bindings, err := c.listAPIBindingsByAPIExport(export)
-	if err != nil {
-		utilruntime.HandleError(err)
-		return
+	exports := []*apisv1alpha2.APIExport{export}
+	// Whether an APIExport serves its identity follows from the log all holders of the
+	// identity store: a change of one holder is a change for the bindings of the others.
+	if c.isIdentityMember != nil && export.Status.IdentityHash != "" {
+		holders, err := c.listAPIExportsWithIdentity(export.Status.IdentityHash)
+		if err != nil {
+			utilruntime.HandleError(err)
+			return
+		}
+		exports = append(exports, holders...)
 	}
 
-	for _, binding := range bindings {
-		c.enqueueAPIBinding(binding, logging.WithObject(logger, export), fmt.Sprintf(" because of APIExport%s", logSuffix))
+	for _, other := range exports {
+		bindings, err := c.listAPIBindingsByAPIExport(other)
+		if err != nil {
+			utilruntime.HandleError(err)
+			return
+		}
+
+		for _, binding := range bindings {
+			c.enqueueAPIBinding(binding, logging.WithObject(logger, export), fmt.Sprintf(" because of APIExport%s", logSuffix))
+		}
 	}
 }
 

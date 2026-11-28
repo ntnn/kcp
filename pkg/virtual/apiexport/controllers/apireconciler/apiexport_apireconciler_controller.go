@@ -44,6 +44,7 @@ import (
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/apidefinition"
 	dynamiccontext "github.com/kcp-dev/virtual-workspace-framework/pkg/dynamic/context"
 
+	"github.com/kcp-dev/kcp/pkg/identity"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/logging"
 	"github.com/kcp-dev/kcp/pkg/reconciler/events"
@@ -64,9 +65,12 @@ func NewAPIReconciler(
 	apiExportInformer apisv1alpha2informers.APIExportClusterInformer,
 	createAPIDefinition CreateAPIDefinitionFunc,
 	createAPIBindingAPIDefinition func(ctx context.Context, apibindingVersion string, clusterName logicalcluster.Name, apiExportName string) (apidefinition.APIDefinition, error),
+	identityResolver *identity.Resolver,
 ) (*APIReconciler, error) {
 	c := &APIReconciler{
 		kcpClusterClient: kcpClusterClient,
+
+		identityResolver: identityResolver,
 
 		apiResourceSchemaLister:  apiResourceSchemaInformer.Lister(),
 		apiResourceSchemaIndexer: apiResourceSchemaInformer.Informer().GetIndexer(),
@@ -136,6 +140,10 @@ type APIReconciler struct {
 	apiExportIndexer cache.Indexer
 	listAPIExports   func(clusterName logicalcluster.Name) ([]*apisv1alpha2.APIExport, error)
 
+	// identityResolver verifies which APIExports serve an identity.
+	// It is nil without the KeyEventIdentities feature gate.
+	identityResolver *identity.Resolver
+
 	queue workqueue.TypedRateLimitingInterface[string]
 
 	createAPIDefinition           CreateAPIDefinitionFunc
@@ -184,6 +192,27 @@ func (c *APIReconciler) enqueueAPIExport(apiExport *apisv1alpha2.APIExport, logg
 	}
 	logging.WithQueueKey(logger, key).V(4).Info("queueing APIExport")
 	c.queue.Add(key)
+
+	// Whether an APIExport serves its identity follows from the log all holders of the
+	// identity store: a change of one holder is a change for the others.
+	if c.identityResolver != nil && apiExport.Status.IdentityHash != "" {
+		holders, err := indexers.ByIndex[*apisv1alpha2.APIExport](c.apiExportIndexer, indexers.APIExportByIdentity, apiExport.Status.IdentityHash)
+		if err != nil {
+			logger.Error(err, "error getting APIExports for identity", "identity", apiExport.Status.IdentityHash)
+			return
+		}
+		for _, other := range holders {
+			otherKey, err := kcpcache.MetaClusterNamespaceKeyFunc(other)
+			if err != nil {
+				logger.Error(err, "error getting key!")
+				continue
+			}
+			if otherKey != key {
+				logging.WithQueueKey(logger, otherKey).V(4).Info("queueing APIExport for a holder of the same identity")
+				c.queue.Add(otherKey)
+			}
+		}
+	}
 
 	if apiExport.Status.IdentityHash != "" {
 		logger.V(4).Info("looking for APIExports to queue that have claims against this identity", "identity", apiExport.Status.IdentityHash)

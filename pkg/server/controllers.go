@@ -844,6 +844,7 @@ func (s *Server) installAPIBindingController(ctx context.Context, config *rest.C
 		s.CacheKcpSharedInformerFactory.Apis().V1alpha1().APIConversions(),
 		s.ApiExtensionsSharedInformerFactory.Apiextensions().V1().CustomResourceDefinitions(),
 		s.Options.Extra.ShardName,
+		s.IdentityResolver,
 	)
 	if err != nil {
 		return err

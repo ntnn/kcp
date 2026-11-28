@@ -39,6 +39,7 @@ import (
 	"github.com/kcp-dev/logicalcluster/v3"
 	apisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
 
@@ -207,6 +208,39 @@ func (r *bindingReconciler) reconcile(ctx context.Context, apiBinding *apisv1alp
 			workspaceRef.Name,
 		)
 		return reconcileStatusContinue, nil
+	}
+
+	// Make sure the APIExport serves the identity it claims. The hash in its status is
+	// public: binding an APIExport that only claims it would store the instances of this
+	// binding under the identity of somebody else.
+	if r.controller.isIdentityMember != nil {
+		member, err := r.controller.isIdentityMember(apiExport)
+		if err != nil {
+			conditions.MarkFalse(
+				apiBinding,
+				apisv1alpha2.APIExportValid,
+				apisv1alpha2.InternalErrorReason,
+				conditionsv1alpha1.ConditionSeverityError,
+				"Error resolving identity of APIExport %s|%s: %v",
+				apiExportPath,
+				workspaceRef.Name,
+				err,
+			)
+			return reconcileStatusContinue, err
+		}
+		if !member {
+			conditions.MarkFalse(
+				apiBinding,
+				apisv1alpha2.APIExportValid,
+				identityv1alpha1.NotMemberReason,
+				conditionsv1alpha1.ConditionSeverityError,
+				"APIExport %s|%s is no member of identity %s",
+				apiExportPath,
+				workspaceRef.Name,
+				apiExport.Status.IdentityHash,
+			)
+			return reconcileStatusContinue, nil
+		}
 	}
 
 	// Record the APIExport's host cluster name for lookup in webhooks.

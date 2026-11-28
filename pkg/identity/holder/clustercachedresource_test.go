@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package apiexport
+package holder
 
 import (
 	"testing"
@@ -25,27 +25,27 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/kcp-dev/logicalcluster/v3"
-	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
+	cachev1alpha1 "github.com/kcp-dev/sdk/apis/cache/v1alpha1"
 	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
 
 	"github.com/kcp-dev/kcp/pkg/identity"
 )
 
-func TestHolder(t *testing.T) {
+func TestClusterCachedResource(t *testing.T) {
 	t.Parallel()
 
-	export := &apisv1alpha2.APIExport{
+	resource := &cachev1alpha1.ClusterCachedResource{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:        "widgets",
 			Annotations: map[string]string{logicalcluster.AnnotationKey: "abc123"},
 		},
 	}
-	holder := NewHolder(export)
+	holder := ForClusterCachedResource(resource)
 
-	t.Run("an export without spec.identity has an empty spec and no secret", func(t *testing.T) {
+	t.Run("a resource without spec.identity has an empty spec and no secret", func(t *testing.T) {
 		t.Parallel()
-		bare := NewHolder(&apisv1alpha2.APIExport{})
+		bare := ForClusterCachedResource(&cachev1alpha1.ClusterCachedResource{})
 		assert.Nil(t, bare.SecretRef())
 		assert.Equal(t, identityv1alpha1.HolderSpec{}, bare.Spec())
 		assert.Nil(t, bare.Status())
@@ -53,13 +53,13 @@ func TestHolder(t *testing.T) {
 	})
 
 	assert.Equal(t, identity.HolderReference{
-		Group:    "apis.kcp.io",
-		Resource: "apiexports",
+		Group:    "cache.kcp.io",
+		Resource: "clustercachedresources",
 		Cluster:  "abc123",
 		Name:     "widgets",
 	}, holder.Reference(), "the reference names the logical cluster, not a workspace path")
 	assert.Equal(t, "widgets", holder.Meta().GetName())
-	assert.Equal(t, apisv1alpha2.APIExportIdentityValid, holder.ValidCondition())
+	assert.Equal(t, cachev1alpha1.ClusterCachedResourceIdentityValid, holder.ValidCondition())
 
 	secretRef := &corev1.SecretReference{
 		Namespace: "kcp-system",
@@ -69,7 +69,7 @@ func TestHolder(t *testing.T) {
 		Hash:               "11",
 		RevokeSharedSecret: true,
 	}
-	export.Spec.Identity = &apisv1alpha2.Identity{
+	resource.Spec.Identity = &cachev1alpha1.Identity{
 		SecretRef:  secretRef,
 		HolderSpec: spec,
 	}
@@ -77,14 +77,14 @@ func TestHolder(t *testing.T) {
 	assert.Equal(t, spec, holder.Spec())
 
 	holder.SetIdentityHash("22")
-	assert.Equal(t, "22", export.Status.IdentityHash, "setters change the export")
+	assert.Equal(t, "22", resource.Status.IdentityHash, "setters change the resource")
 	assert.Equal(t, "22", holder.IdentityHash())
 
 	status := &identityv1alpha1.HolderStatus{LogStatus: identityv1alpha1.LogStatusNative}
 	holder.SetStatus(status)
-	assert.Same(t, status, export.Status.Identity)
+	assert.Same(t, status, resource.Status.Identity)
 	assert.Same(t, status, holder.Status())
 
 	conditions.MarkTrue(holder.Conditions(), holder.ValidCondition())
-	assert.True(t, conditions.IsTrue(export, apisv1alpha2.APIExportIdentityValid), "conditions are set on the export")
+	assert.True(t, conditions.IsTrue(resource, cachev1alpha1.ClusterCachedResourceIdentityValid), "conditions are set on the resource")
 }
