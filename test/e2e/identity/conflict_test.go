@@ -190,6 +190,11 @@ func TestStatementConflict(t *testing.T) {
 		return len(entry.Status.Holders) == 0, "the identity view still lists holders"
 	})
 
+	eventuallyMetric(t, server, "kcp_identity_invalid_holders", map[string]string{
+		"resource": "apiexports",
+		"reason":   identityv1alpha1.IdentityStatementConflictReason,
+	}, 2)
+
 	t.Log("A statement with a higher generation restores the identity")
 	c.patchExport(t, ownerPath, group, identityPatch(t, map[string]any{
 		"statement": replaceStatement(t, outside.statement(2, named)),
@@ -203,4 +208,7 @@ func TestStatementConflict(t *testing.T) {
 	eventuallyEntry(func(entry *adminv1alpha1.APIIdentity) (bool, string) {
 		return conditions.IsTrue(entry, adminv1alpha1.APIIdentityValid) && len(entry.Status.Holders) == 1, "the identity view does not show the restored identity yet"
 	})
+
+	t.Log("Each of the two holders stored the first and the repairing statement")
+	eventuallyMetric(t, server, "kcp_identity_statements_stored_total", map[string]string{"identity_hash": outside.hash}, 4)
 }

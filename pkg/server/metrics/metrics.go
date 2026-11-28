@@ -89,6 +89,60 @@ var (
 		[]string{"shard"},
 	)
 
+	identityStatementsStored = metrics.NewCounterVec(
+		&metrics.CounterOpts{
+			Name:           "kcp_identity_statements_stored_total",
+			Help:           "Number of times a holder on this shard stored a new current statement of an API identity. Every holder of an identity stores each statement once.",
+			StabilityLevel: metrics.ALPHA,
+		},
+		[]string{"shard", "identity_hash"},
+	)
+
+	identityTransitionsStored = metrics.NewCounterVec(
+		&metrics.CounterOpts{
+			Name:           "kcp_identity_transitions_stored_total",
+			Help:           "Number of times a holder on this shard stored a transition of an API identity to another master key.",
+			StabilityLevel: metrics.ALPHA,
+		},
+		[]string{"shard", "identity_hash"},
+	)
+
+	identityCertificationsStored = metrics.NewCounterVec(
+		&metrics.CounterOpts{
+			Name:           "kcp_identity_certifications_stored_total",
+			Help:           "Number of times a holder on this shard stored a platform certification of the anchor of an API identity.",
+			StabilityLevel: metrics.ALPHA,
+		},
+		[]string{"shard", "identity_hash"},
+	)
+
+	identityRecoveriesStored = metrics.NewCounterVec(
+		&metrics.CounterOpts{
+			Name:           "kcp_identity_recoveries_stored_total",
+			Help:           "Number of times a holder on this shard stored a platform recovery of an API identity.",
+			StabilityLevel: metrics.ALPHA,
+		},
+		[]string{"shard", "identity_hash"},
+	)
+
+	identityInvalidHolders = metrics.NewGaugeVec(
+		&metrics.GaugeOpts{
+			Name:           "kcp_identity_invalid_holders",
+			Help:           "Number of holders of an API identity on this shard that may not serve it, by resource and reason of the IdentityValid condition.",
+			StabilityLevel: metrics.ALPHA,
+		},
+		[]string{"shard", "resource", "reason"},
+	)
+
+	identityUnverifiedAnchorHolders = metrics.NewGaugeVec(
+		&metrics.GaugeOpts{
+			Name:           "kcp_identity_unverified_anchor_holders",
+			Help:           "Number of holders on this shard of an API identity that predates signed identities and whose anchor no platform key has certified, by resource.",
+			StabilityLevel: metrics.ALPHA,
+		},
+		[]string{"shard", "resource"},
+	)
+
 	// logicalClusterObjectCount and logicalClusterObjectLimit are only
 	// published for logical clusters at or above 90% of their total object
 	// count limit to keep the label cardinality bounded.
@@ -119,6 +173,12 @@ func init() {
 	legacyregistry.MustRegister(apiBindingReadyDurationMs)
 	legacyregistry.MustRegister(apiExportConditionStatus)
 	legacyregistry.MustRegister(apiExportReadyDurationMs)
+	legacyregistry.MustRegister(identityStatementsStored)
+	legacyregistry.MustRegister(identityTransitionsStored)
+	legacyregistry.MustRegister(identityCertificationsStored)
+	legacyregistry.MustRegister(identityRecoveriesStored)
+	legacyregistry.MustRegister(identityInvalidHolders)
+	legacyregistry.MustRegister(identityUnverifiedAnchorHolders)
 	legacyregistry.MustRegister(logicalClusterObjectCount)
 	legacyregistry.MustRegister(logicalClusterObjectLimit)
 }
@@ -195,4 +255,34 @@ func DecrementAPIExportConditionStatus(shardName, conditionType, status string) 
 // ObserveAPIExportReadyDuration records the duration from APIExport creation to fully operational.
 func ObserveAPIExportReadyDuration(shardName string, creationTime time.Time) {
 	apiExportReadyDurationMs.WithLabelValues(shardName).Observe(float64(time.Since(creationTime).Milliseconds()))
+}
+
+// IncrementIdentityStatementsStored counts a new current statement stored by a holder of the identity.
+func IncrementIdentityStatementsStored(shardName, identityHash string) {
+	identityStatementsStored.WithLabelValues(shardName, identityHash).Inc()
+}
+
+// AddIdentityTransitionsStored counts transitions stored by a holder of the identity.
+func AddIdentityTransitionsStored(shardName, identityHash string, transitions int) {
+	identityTransitionsStored.WithLabelValues(shardName, identityHash).Add(float64(transitions))
+}
+
+// IncrementIdentityCertificationsStored counts a certification stored by a holder of the identity.
+func IncrementIdentityCertificationsStored(shardName, identityHash string) {
+	identityCertificationsStored.WithLabelValues(shardName, identityHash).Inc()
+}
+
+// IncrementIdentityRecoveriesStored counts a recovery stored by a holder of the identity.
+func IncrementIdentityRecoveriesStored(shardName, identityHash string) {
+	identityRecoveriesStored.WithLabelValues(shardName, identityHash).Inc()
+}
+
+// AddIdentityInvalidHolders changes the number of holders that may not serve their identity for the reason.
+func AddIdentityInvalidHolders(shardName, resource, reason string, delta int) {
+	identityInvalidHolders.WithLabelValues(shardName, resource, reason).Add(float64(delta))
+}
+
+// AddIdentityUnverifiedAnchorHolders changes the number of holders of an identity with an unverified anchor.
+func AddIdentityUnverifiedAnchorHolders(shardName, resource string, delta int) {
+	identityUnverifiedAnchorHolders.WithLabelValues(shardName, resource).Add(float64(delta))
 }

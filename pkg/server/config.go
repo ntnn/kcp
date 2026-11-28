@@ -384,6 +384,12 @@ func NewConfig(ctx context.Context, opts kcpserveroptions.CompletedOptions) (*Co
 	c.IdentityServing = identity.NewServing(c.IdentityResolver, func() bool {
 		return kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.IdentityStatements)
 	})
+	if c.IdentityServing.Enabled() {
+		holders.ObserveAPIExports(opts.Extra.ShardName, c.KcpSharedInformerFactory.Apis().V1alpha2().APIExports())
+		if kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.CacheAPIs) {
+			holders.ObserveClusterCachedResources(opts.Extra.ShardName, c.KcpSharedInformerFactory.Cache().V1alpha1().ClusterCachedResources())
+		}
+	}
 	c.DeepSARClient, err = kcpkubernetesclientset.NewForConfig(authorization.WithDeepSARConfig(rest.CopyConfig(c.GenericConfig.LoopbackClientConfig)))
 	if err != nil {
 		return nil, err
