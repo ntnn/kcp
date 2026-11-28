@@ -34,9 +34,11 @@ type Platform struct {
 	// Nothing sealed at or after a fork is applied.
 	Forked bool
 
-	// seals counts the applied seals. The position of a seal
+	// sealCount counts the applied seals. The position of a seal
 	// is its index in the order of the log plus one.
-	seals int64
+	sealCount int64
+	// sealed holds every identity hash a seal names.
+	sealed map[string]bool
 	// recoveries maps a recovery seal to the position of its last occurrence.
 	recoveries map[Seal]int64
 	// certified maps a legacy hash to the inception events certified for it.
@@ -78,27 +80,29 @@ func VerifyPlatform(log Log) (Platform, error) {
 
 // apply records seal at the next position.
 func (platform *Platform) apply(seal Seal) {
-	platform.seals++
+	platform.sealCount++
 	if platform.recoveries == nil {
 		platform.recoveries = map[Seal]int64{}
 		platform.certified = map[string][]certification{}
+		platform.sealed = map[string]bool{}
 	}
+	platform.sealed[seal.IdentityHash] = true
 
 	if seal.Type == SealRecovery {
-		platform.recoveries[seal] = platform.seals
+		platform.recoveries[seal] = platform.sealCount
 		return
 	}
 
 	certified := platform.certified[seal.IdentityHash]
 	for index := range certified {
 		if certified[index].digest == seal.Digest {
-			certified[index].seal = platform.seals
+			certified[index].seal = platform.sealCount
 			return
 		}
 	}
 	platform.certified[seal.IdentityHash] = append(certified, certification{
 		digest: seal.Digest,
-		seal:   platform.seals,
+		seal:   platform.sealCount,
 	})
 }
 
@@ -118,4 +122,9 @@ func (platform Platform) recovery(hash string, sequence int64, digest string) (i
 // each with the position of its last seal.
 func (platform Platform) certifications(hash string) []certification {
 	return platform.certified[hash]
+}
+
+// seals tells whether a seal of the platform log names hash.
+func (platform Platform) seals(hash string) bool {
+	return platform.sealed[hash]
 }

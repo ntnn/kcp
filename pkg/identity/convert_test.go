@@ -91,7 +91,7 @@ func TestEventsToAPI_seals(t *testing.T) {
 	platform, err := VerifyPlatform(Log{Events: EventsFromAPI(stored)})
 	require.NoError(t, err, "a platform log verifies after it went through its API form")
 	assert.Len(t, platform.certifications(legacyHash), 1)
-	assert.Equal(t, int64(2), platform.seals)
+	assert.Equal(t, int64(2), platform.sealCount)
 }
 
 func TestReferenceToAPI(t *testing.T) {
