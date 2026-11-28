@@ -55,7 +55,7 @@ type HolderReference struct {
 // the full list of holders that may serve the identity
 // and, on a transition, the next master key.
 type Statement struct {
-	Version      int               `json:"version"`
+	Version      int32             `json:"version"`
 	Algorithm    string            `json:"algorithm"`
 	IdentityHash string            `json:"identityHash"`
 	Generation   int64             `json:"generation"`
@@ -109,7 +109,7 @@ func SignStatement(key ed25519.PrivateKey, statement Statement) (SignedStatement
 
 // nextMasterClaim is what a next master key signs to accept a transition.
 type nextMasterClaim struct {
-	Version      int    `json:"version"`
+	Version      int32  `json:"version"`
 	Algorithm    string `json:"algorithm"`
 	IdentityHash string `json:"identityHash"`
 	Generation   int64  `json:"generation"`
@@ -150,7 +150,7 @@ type PossessionProof struct {
 
 // possessionClaim is what the master key signs for a holder that has the key.
 type possessionClaim struct {
-	Version      int             `json:"version"`
+	Version      int32           `json:"version"`
 	Algorithm    string          `json:"algorithm"`
 	IdentityHash string          `json:"identityHash"`
 	Holder       HolderReference `json:"holder"`
@@ -185,7 +185,7 @@ func newPossessionClaim(identityHash string, holder HolderReference) possessionC
 // Certification binds the hash of a legacy identity to its anchor.
 // It is signed by a platform key.
 type Certification struct {
-	Version      int               `json:"version"`
+	Version      int32             `json:"version"`
 	Algorithm    string            `json:"algorithm"`
 	IdentityHash string            `json:"identityHash"`
 	Anchor       ed25519.PublicKey `json:"anchor"`
@@ -195,7 +195,7 @@ type Certification struct {
 
 // certificationContent is the signed part of a Certification.
 type certificationContent struct {
-	Version      int               `json:"version"`
+	Version      int32             `json:"version"`
 	Algorithm    string            `json:"algorithm"`
 	IdentityHash string            `json:"identityHash"`
 	Anchor       ed25519.PublicKey `json:"anchor"`
@@ -239,7 +239,7 @@ func SignCertification(key ed25519.PrivateKey, identityHash string, anchor ed255
 // chain and statements start again below the master key it names.
 // It is signed by a platform key.
 type Recovery struct {
-	Version      int               `json:"version"`
+	Version      int32             `json:"version"`
 	Algorithm    string            `json:"algorithm"`
 	IdentityHash string            `json:"identityHash"`
 	Counter      int64             `json:"counter"`
@@ -251,7 +251,7 @@ type Recovery struct {
 
 // recoveryContent is the signed part of a Recovery.
 type recoveryContent struct {
-	Version      int               `json:"version"`
+	Version      int32             `json:"version"`
 	Algorithm    string            `json:"algorithm"`
 	IdentityHash string            `json:"identityHash"`
 	Counter      int64             `json:"counter"`

@@ -526,7 +526,7 @@ func checkRecovery(identityHash string, recovery Recovery, platformKeys []ed2551
 	return nil
 }
 
-func checkFormat(version int, algorithm string) error {
+func checkFormat(version int32, algorithm string) error {
 	if version != FormatVersion {
 		return fmt.Errorf("unknown version %d", version)
 	}
