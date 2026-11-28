@@ -24,6 +24,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -53,27 +56,47 @@ func main() {
 	cacheServerKubeconfig := flag.String("cache-kubeconfig", "", "Path to a kubeconfig of an external cache-server. If empty, a dedicated cache-server is started.")
 	externalEtcdServers := flag.String("external-etcd-servers", "", "Comma-separated list of etcd server URLs to use for shards and the cache-server instead of starting embedded etcds. Each component gets its own --etcd-prefix.")
 
-	// split flags into --proxy-*, --shard-* and everything else (generic). The former are
-	// passed to the respective components.
+	// split flags into --proxy-*, --shard-*, --shard<n>-* and everything else (generic).
+	// The former are passed to the respective components, --shard<n>-* to the shard
+	// with index n only, after the flags for all shards.
 	var proxyFlags, shardFlags, genericFlags []string
+	perShardFlags := map[int][]string{}
 	for _, arg := range os.Args[1:] {
 		if strings.HasPrefix(arg, "--proxy-") {
 			proxyFlags = append(proxyFlags, "-"+strings.TrimPrefix(arg, "--proxy"))
 		} else if strings.HasPrefix(arg, "--shard-") {
 			shardFlags = append(shardFlags, "-"+strings.TrimPrefix(arg, "--shard"))
+		} else if index, shardFlag, ok := perShardFlag(arg); ok {
+			perShardFlags[index] = append(perShardFlags[index], shardFlag)
 		} else {
 			genericFlags = append(genericFlags, arg)
 		}
 	}
 	flag.CommandLine.Parse(genericFlags) //nolint:errcheck
 
-	if err := start(proxyFlags, shardFlags, *logDirPath, *workDirPath, *numberOfShards, *quiet, *cacheSyntheticDelay, *cacheServerKubeconfig, *externalEtcdServers); err != nil {
+	if err := start(proxyFlags, shardFlags, perShardFlags, *logDirPath, *workDirPath, *numberOfShards, *quiet, *cacheSyntheticDelay, *cacheServerKubeconfig, *externalEtcdServers); err != nil {
 		fmt.Println(err.Error())
 		os.Exit(1)
 	}
 }
 
-func start(proxyFlags, shardFlags []string, logDirPath, workDirPath string, numberOfShards int, quiet bool, cacheSyntheticDelay time.Duration, cacheServerConfigPath, externalEtcdServers string) error {
+// perShardFlagPattern matches a flag for one shard: --shard<index>-<flag>.
+var perShardFlagPattern = regexp.MustCompile(`^--shard(\d+)-(.+)$`)
+
+// perShardFlag splits --shard<index>-<flag> into the shard index and --<flag>.
+func perShardFlag(arg string) (int, string, bool) {
+	match := perShardFlagPattern.FindStringSubmatch(arg)
+	if match == nil {
+		return 0, "", false
+	}
+	index, err := strconv.Atoi(match[1])
+	if err != nil {
+		return 0, "", false
+	}
+	return index, "--" + match[2], true
+}
+
+func start(proxyFlags, shardFlags []string, perShardFlags map[int][]string, logDirPath, workDirPath string, numberOfShards int, quiet bool, cacheSyntheticDelay time.Duration, cacheServerConfigPath, externalEtcdServers string) error {
 	// We use a shutdown context to know that it's time to gather metrics, before stopping the shards, proxy, etc.
 	shutdownCtx, shutdownCancel := context.WithCancel(genericapiserver.SetupSignalContext())
 	defer shutdownCancel()
@@ -246,7 +269,7 @@ func start(proxyFlags, shardFlags []string, logDirPath, workDirPath string, numb
 	// start shards
 	shards := make([]*testshard.Shard, numberOfShards)
 	for i := range numberOfShards {
-		shard, err := newShard(ctx, i, shardFlags, standaloneVW, servingCA, hostIP.String(), logDirPath, workDirPath, cacheServerConfigPath, clientCA, externalEtcdServers)
+		shard, err := newShard(ctx, i, append(slices.Clone(shardFlags), perShardFlags[i]...), standaloneVW, servingCA, hostIP.String(), logDirPath, workDirPath, cacheServerConfigPath, clientCA, externalEtcdServers)
 		if err != nil {
 			return err
 		}

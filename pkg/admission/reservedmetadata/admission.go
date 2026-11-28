@@ -34,6 +34,7 @@ import (
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	"github.com/kcp-dev/sdk/apis/core"
 	corev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	tenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 
 	"github.com/kcp-dev/kcp/pkg/authorization"
@@ -125,6 +126,10 @@ var (
 
 		// set by APIExport owners (which don't have to be privileged users) directly on the object
 		exact(unreserved, apisv1alpha2.APIExportEndpointSliceSkipAnnotation),
+
+		// set by the owner of an APIExport or ClusterCachedResource to ask for
+		// a rotation of the key of its identity
+		exact(unreserved, identityv1alpha1.RotateAnnotation),
 
 		// inactive needs to be let through here, since it is guarded by
 		// logicalcluster admission plugin

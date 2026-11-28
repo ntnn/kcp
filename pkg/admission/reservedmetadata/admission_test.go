@@ -34,6 +34,7 @@ import (
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	"github.com/kcp-dev/sdk/apis/core"
 	corev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
+	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	tenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 
 	"github.com/kcp-dev/kcp/pkg/authorization"
@@ -115,6 +116,7 @@ func TestAnnotationReservation(t *testing.T) {
 
 		// User-facing feature keys, set with end-user credentials
 		{key: "experimental.quota.kcp.io/cluster-scoped", reservation: unreserved},
+		{key: identityv1alpha1.RotateAnnotation, reservation: unreserved},
 		{key: tenancyv1alpha1.ExperimentalDefaultAPIBindingLifecycleAnnotationKey, reservation: unreserved},
 		{key: tenancyv1alpha1.ExperimentalWorkspaceMountAnnotationKey, reservation: unreserved},
 		{key: apisv1alpha1.AnnotationAPIExportExtraKeyPrefix + "my-key", reservation: unreserved},

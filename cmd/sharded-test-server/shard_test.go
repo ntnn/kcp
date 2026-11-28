@@ -97,3 +97,26 @@ func TestEmbeddedEtcdPeerPort(t *testing.T) {
 		}
 	}
 }
+
+func TestPerShardFlag(t *testing.T) {
+	t.Parallel()
+	scenarios := map[string]struct {
+		index int
+		flag  string
+		ok    bool
+	}{
+		"--shard1-feature-gates=A=false": {1, "--feature-gates=A=false", true},
+		"--shard12-v=4":                  {12, "--v=4", true},
+		"--shard-feature-gates=A=true":   {0, "", false},
+		"--shard1":                       {0, "", false},
+		"--shards1-v=4":                  {0, "", false},
+		"--number-of-shards=2":           {0, "", false},
+	}
+
+	for arg, scenario := range scenarios {
+		index, flag, ok := perShardFlag(arg)
+		if index != scenario.index || flag != scenario.flag || ok != scenario.ok {
+			t.Fatalf("unexpected result (%d, %q, %t) for %q, expected (%d, %q, %t)", index, flag, ok, arg, scenario.index, scenario.flag, scenario.ok)
+		}
+	}
+}

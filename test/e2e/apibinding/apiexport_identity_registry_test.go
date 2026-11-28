@@ -36,7 +36,6 @@ import (
 	kcpkubernetesclientset "github.com/kcp-dev/client-go/kubernetes"
 	"github.com/kcp-dev/logicalcluster/v3"
 	adminv1alpha1 "github.com/kcp-dev/sdk/apis/admin/v1alpha1"
-	apisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	"github.com/kcp-dev/sdk/apis/core"
 	tenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
@@ -142,7 +141,8 @@ func TestAPIExportIdentityRegistry(t *testing.T) {
 		require.True(t, err == nil || apierrors.IsAlreadyExists(err), "creating kcp-system: %v", err)
 		_, err = kubeClusterClient.Cluster(to).CoreV1().Secrets("kcp-system").Create(t.Context(), &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{Name: "wildwest"},
-			Data:       map[string][]byte{apisv1alpha1.SecretKeyAPIExportIdentity: secret.Data[apisv1alpha1.SecretKeyAPIExportIdentity]},
+			// With key event identities the secret holds more than the legacy key.
+			Data: secret.Data,
 		}, metav1.CreateOptions{})
 		require.NoError(t, err)
 	}
