@@ -854,6 +854,9 @@ func (s *Server) installAPIBindingController(ctx context.Context, config *rest.C
 	if err != nil {
 		return err
 	}
+	// A recovery or a certification in the platform log changes which APIExports
+	// serve an identity without any APIExport changing on this shard.
+	s.IdentityPlatformLog.Subscribe(c.EnqueueAll)
 
 	if err := s.registerController(&controllerWrapper{
 		Name: apibinding.ControllerName,

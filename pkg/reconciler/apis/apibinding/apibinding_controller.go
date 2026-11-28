@@ -106,6 +106,9 @@ func NewController(
 		listAPIBindings: func(clusterName logicalcluster.Name) ([]*apisv1alpha2.APIBinding, error) {
 			return apiBindingInformer.Lister().Cluster(clusterName).List(labels.Everything())
 		},
+		listAllAPIBindings: func() ([]*apisv1alpha2.APIBinding, error) {
+			return apiBindingInformer.Lister().List(labels.Everything())
+		},
 		listAPIBindingsByAPIExport: func(export *apisv1alpha2.APIExport) ([]*apisv1alpha2.APIBinding, error) {
 			// binding keys by full path
 			keys := sets.New[string]()
@@ -386,6 +389,7 @@ type controller struct {
 	kcpClusterClient kcpclientset.ClusterInterface
 
 	listAPIBindings            func(clusterName logicalcluster.Name) ([]*apisv1alpha2.APIBinding, error)
+	listAllAPIBindings         func() ([]*apisv1alpha2.APIBinding, error)
 	listAPIBindingsByAPIExport func(apiExport *apisv1alpha2.APIExport) ([]*apisv1alpha2.APIBinding, error)
 	getAPIBinding              func(clusterName logicalcluster.Name, name string) (*apisv1alpha2.APIBinding, error)
 
@@ -431,6 +435,21 @@ func (c *controller) enqueueAPIBinding(apiBinding *apisv1alpha2.APIBinding, logg
 
 	logging.WithQueueKey(logger, key).V(4).Info(fmt.Sprintf("queueing APIBinding%s", logSuffix))
 	c.queue.Add(key)
+}
+
+// EnqueueAll enqueues every APIBinding of this shard. It is for what changes the
+// identities of all APIExports at once without any of them changing here, such as
+// the platform log of identities: the APIExport of a binding may live on another shard.
+func (c *controller) EnqueueAll() {
+	bindings, err := c.listAllAPIBindings()
+	if err != nil {
+		utilruntime.HandleError(err)
+		return
+	}
+	logger := logging.WithReconciler(klog.Background(), ControllerName)
+	for _, binding := range bindings {
+		c.enqueueAPIBinding(binding, logger, " because the platform log of identities changed")
+	}
 }
 
 // enqueueAPIExport enqueues maps an APIExport to APIBindings for enqueuing.

@@ -17,9 +17,13 @@ limitations under the License.
 package identity
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
 	"embed"
 	"fmt"
 	"net/url"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -42,6 +46,7 @@ import (
 	adminv1alpha1 "github.com/kcp-dev/sdk/apis/admin/v1alpha1"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	"github.com/kcp-dev/sdk/apis/core"
+	corev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	tenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
 	conditionsv1alpha1 "github.com/kcp-dev/sdk/apis/third_party/conditions/apis/conditions/v1alpha1"
@@ -269,6 +274,176 @@ func (c clients) setLog(t *testing.T, clusterName, name string, events []identit
 		_, err = c.kcp.Cluster(cluster).ApisV1alpha2().APIExports().UpdateStatus(t.Context(), export, metav1.UpdateOptions{})
 		return err == nil, fmt.Sprintf("writing the status: %v", err)
 	}, wait.ForeverTestTimeout, pollInterval)
+}
+
+// platformLog is the platform log of identities of a private server. The test is the
+// instance admin: it holds the platform keys, seals, and writes the files of the shards.
+type platformLog struct {
+	t    *testing.T
+	log  identity.Log
+	next ed25519.PrivateKey
+}
+
+// newPlatformLog starts a platform log. It is written nowhere yet.
+func newPlatformLog(t *testing.T) *platformLog {
+	t.Helper()
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	nextPublic, next, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+
+	inception, err := identity.Sign(identity.Event{Inception: &identity.Inception{
+		Version:        identity.FormatVersion,
+		Algorithm:      identity.AlgorithmEd25519SHA256,
+		PublicKey:      public,
+		NextKeyDigests: []string{identity.KeyDigest(nextPublic)},
+	}}, private)
+	require.NoError(t, err)
+	return &platformLog{
+		t:    t,
+		log:  identity.Log{Events: []identity.Event{inception}},
+		next: next,
+	}
+}
+
+// event returns the next event of the platform log with the seals, signed by the next
+// platform key, and the key that follows. It does not add the event: two calls give
+// two events at one position, which is what a stolen platform key does.
+func (p *platformLog) event(seals ...identity.Seal) (identity.Event, ed25519.PrivateKey) {
+	p.t.Helper()
+	previous, err := identity.Digest(p.log.Events[len(p.log.Events)-1])
+	require.NoError(p.t, err)
+	public, _ := p.next.Public().(ed25519.PublicKey)
+	followingPublic, following, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(p.t, err)
+
+	event, err := identity.Sign(identity.Event{Rotate: &identity.Rotate{
+		Version:        identity.FormatVersion,
+		Algorithm:      identity.AlgorithmEd25519SHA256,
+		Sequence:       int64(len(p.log.Events)),
+		Previous:       previous,
+		PublicKey:      public,
+		NextKeyDigests: []string{identity.KeyDigest(followingPublic)},
+		Seals:          seals,
+	}}, p.next)
+	require.NoError(p.t, err)
+	return event, following
+}
+
+// seal adds an event with the seals to the platform log.
+func (p *platformLog) seal(seals ...identity.Seal) {
+	p.t.Helper()
+	event, following := p.event(seals...)
+	p.log.Events = append(p.log.Events, event)
+	p.next = following
+}
+
+// head returns the position and the digest of the last event.
+func (p *platformLog) head() (int64, string) {
+	p.t.Helper()
+	digest, err := identity.Digest(p.log.Events[len(p.log.Events)-1])
+	require.NoError(p.t, err)
+	return int64(len(p.log.Events)) - 1, digest
+}
+
+// write stores the platform log, and extra events next to it, in the file at path.
+// The file is replaced in one step: a shard never reads half a file.
+func (p *platformLog) write(path string, extra ...identity.Event) {
+	p.t.Helper()
+	writePlatformLog(p.t, path, identity.Log{Events: append(slices.Clone(p.log.Events), extra...)})
+}
+
+func writePlatformLog(t *testing.T, path string, log identity.Log) {
+	t.Helper()
+	data, err := identity.MarshalPlatformLog(log)
+	require.NoError(t, err)
+	temporary := path + ".tmp"
+	require.NoError(t, os.WriteFile(temporary, data, 0o600))
+	require.NoError(t, os.Rename(temporary, path))
+}
+
+// recoveryFor returns a recovery event that replaces the event after previous in the log
+// of an identity, names the members and commits to the key with the digest.
+func recoveryFor(t *testing.T, previous identity.Event, nextKeyDigest string, members ...identityv1alpha1.HolderReference) identity.Event {
+	t.Helper()
+	digest, err := identity.Digest(previous)
+	require.NoError(t, err)
+	sequence := int64(1)
+	switch {
+	case previous.Rotate != nil:
+		sequence = previous.Rotate.Sequence + 1
+	case previous.Recovery != nil:
+		sequence = previous.Recovery.Sequence + 1
+	}
+	named := make([]identity.HolderReference, 0, len(members))
+	for _, member := range members {
+		named = append(named, identity.ReferenceFromAPI(member))
+	}
+	return identity.Event{Recovery: &identity.Recovery{
+		Version:        identity.FormatVersion,
+		Algorithm:      identity.AlgorithmEd25519SHA256,
+		Sequence:       sequence,
+		Previous:       digest,
+		NextKeyDigests: []string{nextKeyDigest},
+		Members:        named,
+	}}
+}
+
+// recoverySealFor returns the seal that authorises a recovery event of the identity.
+func recoverySealFor(t *testing.T, hash string, recovery identity.Event) identity.Seal {
+	t.Helper()
+	digest, err := identity.Digest(recovery)
+	require.NoError(t, err)
+	return identity.Seal{
+		Type:         identity.SealRecovery,
+		IdentityHash: hash,
+		Sequence:     recovery.Recovery.Sequence,
+		Digest:       digest,
+	}
+}
+
+// shardStatus returns the Shard object of a shard, read on that shard, once check accepts it.
+func (c clients) shardStatus(t *testing.T, shard string, check func(*corev1alpha1.Shard) (bool, string)) *corev1alpha1.Shard {
+	t.Helper()
+	admin := newClientsFor(t, c.server, c.server.ShardSystemMasterBaseConfig(t, shard))
+	var found *corev1alpha1.Shard
+	kcptestinghelpers.Eventually(t, func() (bool, string) {
+		object, err := admin.kcp.Cluster(logicalcluster.NewPath("system:shard")).CoreV1alpha1().Shards().Get(t.Context(), shard, metav1.GetOptions{})
+		if err != nil {
+			return false, err.Error()
+		}
+		found = object
+		return check(object)
+	}, wait.ForeverTestTimeout, pollInterval)
+	return found
+}
+
+// publishes accepts a Shard that applies the platform log up to its head
+// and has the reason on its IdentityPlatformLogConsistent condition, "" for true.
+func (p *platformLog) publishes(reason string) func(*corev1alpha1.Shard) (bool, string) {
+	return func(shard *corev1alpha1.Shard) (bool, string) {
+		sequence, digest := p.head()
+		published := shard.Status.IdentityPlatformLog
+		if published == nil || published.Sequence != sequence || published.Digest != digest {
+			return false, fmt.Sprintf("the shard publishes %+v, expected position %d", published, sequence)
+		}
+		return consistentWith(reason)(shard)
+	}
+}
+
+// consistentWith accepts a Shard with the reason on its IdentityPlatformLogConsistent
+// condition, "" for a true condition.
+func consistentWith(reason string) func(*corev1alpha1.Shard) (bool, string) {
+	return func(shard *corev1alpha1.Shard) (bool, string) {
+		condition := conditions.Get(shard, corev1alpha1.ShardIdentityPlatformLogConsistent)
+		if condition == nil {
+			return false, "IdentityPlatformLogConsistent is not set"
+		}
+		if reason == "" {
+			return condition.Status == corev1.ConditionTrue, fmt.Sprintf("IdentityPlatformLogConsistent is %s: %s", condition.Status, condition.Message)
+		}
+		return condition.Reason == reason, fmt.Sprintf("IdentityPlatformLogConsistent has reason %q", condition.Reason)
+	}
 }
 
 // adminView returns the view of an identity in the Admin workspace once check accepts it.

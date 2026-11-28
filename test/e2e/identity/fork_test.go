@@ -47,6 +47,7 @@ type shared struct {
 	c          clients
 	hash       string
 	first      logicalcluster.Path
+	firstWS    *tenancyv1alpha1.Workspace
 	second     logicalcluster.Path
 	secondWS   *tenancyv1alpha1.Workspace
 	consumers  [2]logicalcluster.Path
@@ -56,12 +57,17 @@ type shared struct {
 	usedKey ed25519.PrivateKey
 }
 
-// newShared creates the two APIExports and their consumers. With more than one shard
-// the second APIExport lives on another shard than the first.
+// newShared creates the two APIExports and their consumers on the shared server.
 func newShared(t *testing.T) shared {
 	t.Helper()
+	return newSharedOn(t, newClients(t, kcptesting.SharedKcpServer(t)))
+}
 
-	c := newClients(t, kcptesting.SharedKcpServer(t))
+// newSharedOn creates the two APIExports and their consumers. With more than one shard
+// the second APIExport lives on another shard than the first.
+func newSharedOn(t *testing.T, c clients) shared {
+	t.Helper()
+
 	secondOptions := []kcptesting.UnprivilegedWorkspaceOption{}
 	for _, shard := range c.server.ShardNames() {
 		if shard != corev1alpha1.RootShard {
@@ -69,10 +75,8 @@ func newShared(t *testing.T) shared {
 			break
 		}
 	}
-	s := shared{
-		c:     c,
-		first: c.newWorkspace(t, kcptesting.WithRootShard()),
-	}
+	s := shared{c: c}
+	s.first, s.firstWS = c.newWorkspaceOn(t, kcptesting.WithRootShard())
 	s.second, s.secondWS = c.newWorkspaceOn(t, secondOptions...)
 	for index := range s.consumers {
 		s.consumers[index], s.consumerWS[index] = c.newWorkspaceOn(t)
@@ -128,6 +132,21 @@ func (s shared) competingEvent(t *testing.T, members ...identityv1alpha1.HolderR
 	}}, s.usedKey)
 	require.NoError(t, err)
 	return event
+}
+
+// fork makes the first APIExport rotate and writes a second event at the same position,
+// signed with the copy of the used key, into the status of the second APIExport.
+func (s shared) fork(t *testing.T) {
+	t.Helper()
+	c := s.c
+	c.requestRotation(t, s.first, "cowboys")
+	c.export(t, s.first, "cowboys", hasEvents(2))
+	c.export(t, s.second, "cowboys", hasEvents(2))
+
+	competing := s.competingEvent(t, c.reference(t, s.second, "cowboys"))
+	c.shardAdmin(t, s.secondWS).setLog(t, c.clusterName(t, s.second), "cowboys", []identity.Event{s.inception, competing})
+	c.export(t, s.first, "cowboys", forked)
+	c.export(t, s.second, "cowboys", forked)
 }
 
 // forked accepts an APIExport that reports the fork and keeps the evidence.
