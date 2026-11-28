@@ -79,6 +79,10 @@ func TestAnnotationReservation(t *testing.T) {
 		{key: shard.AnnotationKey, reservation: unreserved},
 		{key: handlers.KCPOriginalAPIVersionAnnotation, reservation: unreserved},
 
+		// S19: status carried across the v1alpha1<->v1alpha2 conversion is no user input
+		{key: apisv1alpha2.StatusIdentityAnnotation, reservation: systemReserved},
+		{key: apisv1alpha2.StatusIdentityPinsAnnotation, reservation: systemReserved},
+
 		// system-managed annotations: written only by kcp components running with privileged
 		// credentials
 		{key: "internal.tenancy.kcp.io/cluster", reservation: systemReserved},
@@ -134,7 +138,6 @@ func TestAnnotationReservation(t *testing.T) {
 		{key: apisv1alpha2.StatusPermissionClaimsV1Alpha1Annotation, reservation: unreserved},
 		{key: apisv1alpha2.StatusAppliedClaimsV1Alpha1Annotation, reservation: unreserved},
 		{key: apisv1alpha2.IdentityAnnotation, reservation: unreserved},
-		{key: apisv1alpha2.StatusIdentityAnnotation, reservation: unreserved},
 
 		// api-syncagent keys, set by the agent or by users of synced objects
 		{key: "syncagent.kcp.io/agent-name", reservation: unreserved},
@@ -288,6 +291,34 @@ func TestValidate(t *testing.T) {
 			attr: newAttr(pod(systemOnly, nil), pod(nil, nil), admission.Update,
 				&user.DefaultInfo{Groups: []string{bootstrap.SystemKcpAdminGroup}}),
 			wantErr: "forbidden: modification of system-reserved annotation: \"unit.kcp.io/reserved\"",
+		},
+		{
+			name:    "S19: regular users may not add the status annotation of the conversion",
+			attr:    newAttr(pod(map[string]string{apisv1alpha2.StatusIdentityAnnotation: `{"anchor":"forged"}`}, nil), nil, admission.Create, &user.DefaultInfo{}),
+			wantErr: "forbidden: modification of system-reserved annotation: \"apis.v1alpha2.kcp.io/status-identity\"",
+		},
+		{
+			name: "S19: regular users may not change the status annotation of the conversion",
+			attr: newAttr(
+				pod(map[string]string{apisv1alpha2.StatusIdentityAnnotation: `{"anchor":"forged"}`}, nil),
+				pod(map[string]string{apisv1alpha2.StatusIdentityAnnotation: `{"anchor":"stored"}`}, nil),
+				admission.Update, &user.DefaultInfo{}),
+			wantErr: "forbidden: modification of system-reserved annotation: \"apis.v1alpha2.kcp.io/status-identity\"",
+		},
+		{
+			name: "S19: regular users may not drop the status annotation of the conversion",
+			attr: newAttr(
+				pod(nil, nil),
+				pod(map[string]string{apisv1alpha2.StatusIdentityAnnotation: `{"anchor":"stored"}`}, nil),
+				admission.Update, &user.DefaultInfo{}),
+			wantErr: "forbidden: modification of system-reserved annotation: \"apis.v1alpha2.kcp.io/status-identity\"",
+		},
+		{
+			name: "a v1alpha1 object written back with the status annotation as read is allowed",
+			attr: newAttr(
+				pod(map[string]string{apisv1alpha2.StatusIdentityAnnotation: `{"anchor":"stored"}`, "unreserved": "changed"}, nil),
+				pod(map[string]string{apisv1alpha2.StatusIdentityAnnotation: `{"anchor":"stored"}`}, nil),
+				admission.Update, &user.DefaultInfo{}),
 		},
 		{
 			name:    "regular users may not modify admin-reserved annotations",

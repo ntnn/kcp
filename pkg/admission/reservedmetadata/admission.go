@@ -138,6 +138,12 @@ var (
 		// free-form annotations set by APIExport owners, synced to APIBindings
 		prefix(unreserved, apisv1alpha1.AnnotationAPIExportExtraKeyPrefix),
 
+		// these two carry status across the v1alpha1<->v1alpha2 conversion:
+		// writing them is writing status without the status subresource.
+		// A client that reads and writes back v1alpha1 leaves them as they are.
+		exact(systemReserved, apisv1alpha2.StatusIdentityAnnotation),
+		exact(systemReserved, apisv1alpha2.StatusIdentityPinsAnnotation),
+
 		// v1alpha1<->v1alpha2 conversion round-trip annotations, which can use
 		// user credentials
 		prefix(unreserved, "apis.v1alpha2.kcp.io/"),

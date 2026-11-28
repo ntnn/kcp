@@ -17,6 +17,8 @@ limitations under the License.
 package identity
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,14 +26,22 @@ import (
 	"github.com/stretchr/testify/require"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/wait"
 
+	kcpkubernetesclientset "github.com/kcp-dev/client-go/kubernetes"
 	"github.com/kcp-dev/logicalcluster/v3"
+	apisv1alpha1 "github.com/kcp-dev/sdk/apis/apis/v1alpha1"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	"github.com/kcp-dev/sdk/apis/core"
 	identityv1alpha1 "github.com/kcp-dev/sdk/apis/identity/v1alpha1"
 	"github.com/kcp-dev/sdk/apis/third_party/conditions/util/conditions"
+	kcpclientset "github.com/kcp-dev/sdk/client/clientset/versioned/cluster"
 	"github.com/kcp-dev/sdk/identity"
 	kcptesting "github.com/kcp-dev/sdk/testing"
+	kcptestinghelpers "github.com/kcp-dev/sdk/testing/helpers"
 
 	"github.com/kcp-dev/kcp/pkg/identity/holders"
 	"github.com/kcp-dev/kcp/test/e2e/framework"
@@ -270,4 +280,108 @@ func mustSignPossession(t *testing.T, key outsideKey, identityHash string, holde
 	proof, err := identity.SignPossession(key.key, identityHash, holder)
 	require.NoError(t, err)
 	return proof
+}
+
+// S19: status.identity of an APIExport is kept in an annotation when the export is read as v1alpha1,
+// and comes back from it when the export is written as v1alpha1. Whoever may write the export may write annotations.
+// The anchor of an identity that predates signed identities is believed as published until it is certified:
+// an attacker who could publish another one would stop the identity for everybody.
+func TestAdversaryWritesStatusThroughConversion(t *testing.T) {
+	t.Parallel()
+	framework.Suite(t, framework.ParallelSuite)
+
+	server := kcptesting.SharedKcpServer(t)
+	cfg := server.BaseConfig(t)
+	c := newClients(t, cfg)
+
+	orgPath, _ := kcptesting.NewWorkspaceFixture(t, server, core.RootCluster.Path(), kcptesting.WithType(core.RootCluster.Path(), "organization"))
+	victimPath, _ := kcptesting.NewWorkspaceFixture(t, server, orgPath)
+	attackerPath, attackerWorkspace := kcptesting.NewWorkspaceFixture(t, server, orgPath)
+	group := framework.UniqueGroup(".legacy.identity.dev")
+
+	t.Log("The victim: an identity with a legacy key, not certified")
+	_, err := c.kube.Cluster(victimPath).CoreV1().Namespaces().Create(t.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: secretNamespace}}, metav1.CreateOptions{})
+	require.NoError(t, err)
+	_, err = c.kube.Cluster(victimPath).CoreV1().Secrets(secretNamespace).Create(t.Context(), &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: group},
+		StringData: map[string]string{apisv1alpha1.SecretKeyAPIExportIdentity: "a-legacy-key-of-the-victim"},
+	}, metav1.CreateOptions{})
+	require.NoError(t, err)
+	c.createSheriffsExport(t, victimPath, group, &apisv1alpha2.Identity{SecretRef: secretRef(group)})
+	victim := c.eventuallyExport(t, victimPath, group, anchorVerified(false))
+
+	// The attacker is admin of its workspace and nothing more.
+	kubeClient, err := kcpkubernetesclientset.NewForConfig(cfg)
+	require.NoError(t, err)
+	framework.AdmitWorkspaceAccess(t.Context(), t, kubeClient, attackerPath, []string{"user-1"}, nil, true)
+	attackerClient, err := kcpclientset.NewForConfig(framework.StaticTokenUserConfig("user-1", cfg))
+	require.NoError(t, err)
+	exports := attackerClient.Cluster(attackerPath).ApisV1alpha1().APIExports()
+
+	attacker := newOutsideKey(t)
+	injected, err := json.Marshal(identityv1alpha1.HolderStatus{
+		Anchor: identity.PublicKey(attacker.key),
+		PossessionProof: new(identity.PossessionProofToAPI(mustSignPossession(t, attacker, victim.Status.IdentityHash,
+			holders.APIExportReference(logicalcluster.Name(attackerWorkspace.Spec.Cluster), "created")))),
+	})
+	require.NoError(t, err)
+	joined, err := json.Marshal(identityv1alpha1.HolderSpec{Hash: victim.Status.IdentityHash})
+	require.NoError(t, err)
+
+	t.Log("The attacker creates a v1alpha1 APIExport that carries a status for the identity of the victim in the annotation")
+	kcptestinghelpers.Eventually(t, func() (bool, string) {
+		_, err := exports.Create(t.Context(), &apisv1alpha1.APIExport{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: "created",
+				Annotations: map[string]string{
+					apisv1alpha2.IdentityAnnotation:       string(joined),
+					apisv1alpha2.StatusIdentityAnnotation: string(injected),
+				},
+			},
+		}, metav1.CreateOptions{})
+		// The permissions of the attacker take a moment to arrive.
+		if err == nil || !strings.Contains(err.Error(), "access denied") {
+			return true, ""
+		}
+		return false, err.Error()
+	}, wait.ForeverTestTimeout, 100*time.Millisecond)
+	_, err = exports.Get(t.Context(), "created", metav1.GetOptions{})
+	require.True(t, apierrors.IsNotFound(err), "the export with the annotation must be refused: %v", err)
+
+	t.Log("The attacker joins the identity with an export, then sets the annotation on it through v1alpha1")
+	_, err = exports.Create(t.Context(), &apisv1alpha1.APIExport{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        "updated",
+			Annotations: map[string]string{apisv1alpha2.IdentityAnnotation: string(joined)},
+		},
+	}, metav1.CreateOptions{})
+	require.NoError(t, err)
+	c.eventuallyExport(t, attackerPath, "updated", identityIs(corev1.ConditionFalse, identityv1alpha1.IdentityNotMemberReason))
+	patch, err := json.Marshal(map[string]any{
+		"metadata": map[string]any{
+			"annotations": map[string]string{apisv1alpha2.StatusIdentityAnnotation: string(injected)},
+		},
+	})
+	require.NoError(t, err)
+	_, err = exports.Patch(t.Context(), "updated", types.MergePatchType, patch, metav1.PatchOptions{})
+	require.True(t, apierrors.IsForbidden(err), "the annotation must not be writable: %v", err)
+	_, err = attackerClient.Cluster(attackerPath).ApisV1alpha2().APIExports().Patch(t.Context(), "updated", types.MergePatchType, patch, metav1.PatchOptions{})
+	require.True(t, apierrors.IsForbidden(err), "the annotation must not be writable as v1alpha2 either: %v", err)
+
+	t.Log("An export read and written back as v1alpha1 keeps its status")
+	read, err := exports.Get(t.Context(), "updated", metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Contains(t, read.Annotations, apisv1alpha2.StatusIdentityAnnotation)
+	read.Labels = map[string]string{"written": "back"}
+	_, err = exports.Update(t.Context(), read, metav1.UpdateOptions{})
+	require.NoError(t, err)
+
+	t.Log("The identity of the victim is as it was")
+	require.Never(t, func() bool {
+		export, err := c.getExport(t.Context(), victimPath, group)
+		return err == nil && !conditions.IsTrue(export, identityv1alpha1.IdentityValid)
+	}, 5*time.Second, 200*time.Millisecond, "the identity of the victim must stay valid")
+	updated, err := c.getExport(t.Context(), attackerPath, "updated")
+	require.NoError(t, err)
+	assert.NotEqual(t, []byte(identity.PublicKey(attacker.key)), updated.Status.Identity.Anchor)
 }
