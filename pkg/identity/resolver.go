@@ -90,6 +90,8 @@ type Resolution struct {
 
 	// members holds the holders that are members, sorted by cluster then name.
 	members []HolderReference
+	// stored holds the digests of the events each holder has in its status.
+	stored map[HolderReference]map[string]bool
 }
 
 // Valid tells whether the identity may be served.
@@ -103,6 +105,12 @@ func (resolution Resolution) Valid() bool {
 // IsMember tells whether holder serves the identity.
 func (resolution Resolution) IsMember(holder HolderReference) bool {
 	return slices.Contains(resolution.members, holder)
+}
+
+// Holds tells whether the status of holder has the event with the digest.
+// It says what a holder stores, not what is true of the identity.
+func (resolution Resolution) Holds(holder HolderReference, digest string) bool {
+	return resolution.stored[holder][digest]
 }
 
 // Members returns the holders that serve the identity, sorted by cluster then name.
@@ -165,7 +173,10 @@ func (resolver *Resolver) holders(hash string) ([]Holder, error) {
 }
 
 func resolve(hash string, holders []Holder, platform Platform) Resolution {
-	resolution := Resolution{Hash: hash}
+	resolution := Resolution{
+		Hash:   hash,
+		stored: map[HolderReference]map[string]bool{},
+	}
 
 	logs := make([]Log, 0, len(holders))
 	logged := false
@@ -173,6 +184,14 @@ func resolve(hash string, holders []Holder, platform Platform) Resolution {
 		log := LogFromStatus(holder.Status())
 		logged = logged || len(log.Events) > 0 || len(log.Fork) > 0
 		logs = append(logs, log)
+
+		digests := map[string]bool{}
+		for _, event := range log.Events {
+			if digest, err := Digest(event); err == nil {
+				digests[digest] = true
+			}
+		}
+		resolution.stored[holder.Reference()] = digests
 	}
 	resolution.Log = Merge(hash, platform, logs...)
 
@@ -183,7 +202,8 @@ func resolve(hash string, holders []Holder, platform Platform) Resolution {
 		}
 		resolution.Unlogged = true
 		for _, holder := range holders {
-			// A holder that joined by hash never had the secret of the identity.
+			// A holder that joins by hash never had the secret of the identity.
+			// It gets the hash in its status only from a log that names it.
 			if holder.Spec().Hash == "" {
 				resolution.members = append(resolution.members, holder.Reference())
 			}

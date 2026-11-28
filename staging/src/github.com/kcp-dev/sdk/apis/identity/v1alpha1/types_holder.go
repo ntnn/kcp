@@ -22,7 +22,9 @@ import (
 
 const (
 	// RotateAnnotation requests a rotation of the key of the identity a holder
-	// has authority over. The holder rotates once for every new value.
+	// has authority over. Its value is the position of the last event of the log,
+	// the length of status.identity.log minus one. The holder rotates while the
+	// value names the last event, so one request rotates once.
 	RotateAnnotation = "identity.kcp.io/rotate"
 
 	// HandoverFinalizer keeps a holder that handed its authority over
@@ -58,8 +60,12 @@ const (
 	// the log does not verify.
 	LogInvalidReason = "IdentityLogInvalid"
 
-	// KeyMissingReason is a reason of a false IdentityValid condition:
-	// the secret of the holder lacks a key the holder needs.
+	// KeyAvailable tells whether the secret of the holder has the key
+	// a requested rotation or handover needs.
+	KeyAvailable conditionsv1alpha1.ConditionType = "IdentityKeyAvailable"
+
+	// KeyMissingReason is the reason of a false KeyAvailable condition.
+	// The holder does not generate a key in place of a missing one.
 	KeyMissingReason = "IdentityKeyMissing"
 )
 
