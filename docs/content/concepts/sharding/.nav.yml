@@ -4,3 +4,4 @@ nav:
     - partitions.md
     - migration.md
     - cache-server.md
+    - routing.md

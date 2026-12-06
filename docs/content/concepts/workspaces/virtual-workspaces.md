@@ -12,6 +12,20 @@ Virtual workspaces are proxy-like apiservers under a custom URL that provide som
 1. Controllers should not be able to directly access customer workspaces. They should only be able to access the objects that are connected to their provided APIs. In [April 19's community call this virtual workspace was showcased](https://www.youtube.com/watch?v=Ca3vh3lS6YI&t=1280s), developed during v0.4 phase.
 1. If we keep the initializer model with `WorkspaceType`, there must be a virtual workspace for the "workspace type owner" that gives access to initializing workspaces.
 
+## Mapping Additional Paths
+
+The virtual workspaces server, embedded in a shard or standalone, can forward additional paths below `/services/` to backends of your own. Pass a mapping file with `--virtual-workspaces-mapping-file`:
+
+```yaml
+- path: /services/organization/clusters/{cluster}
+  backend: https://my-virtual-workspaces:6444
+  backend_server_ca: /etc/kcp/tls/ca/tls.crt
+  proxy_client_cert: /etc/kcp/requestheader-client/tls.crt
+  proxy_client_key: /etc/kcp/requestheader-client/tls.key
+```
+
+The server authenticates the caller and names it to the backend in the identity headers; the backend authorizes the request. The format and the rules are described in [Request Routing](../sharding/routing.md#mapping-file).
+
 ## FAQ
 
 - **Can we use go clients to watch resources on a virtual workspace?** Absolutely. From the point of view of the controllers it is just a normal (client) URL. So one can use client-go informers (or controller-runtime) to watch the objects in a virtual workspace.

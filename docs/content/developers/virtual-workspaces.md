@@ -59,15 +59,16 @@ consult the [Kubernetes authorizer package documentation](https://pkg.go.dev/k8s
 - [ ] **Do not replay client-supplied impersonation.** If the implementation forwards
       requests, scrub impersonation headers first, so a caller's impersonation request
       is not re-evaluated against a more privileged forwarding identity.
-      `authentication.ScrubImpersonationHeaders` is provided in virtual-workspace-framework for this purpose.
+      Forward with `forward.New` from the virtual-workspace-framework package `pkg/routing/forward`, which removes
+      them along with any identity headers the client sent. See [Request Routing](../concepts/sharding/routing.md#forwarding).
 
 ### Deployment and Interaction with Built-In Components
 
 - [ ] **Treat the deployment as part of the trusted control plane.** It holds credentials with
       administrative access to shards; protect its kubeconfig and client certificates like
       shard credentials, and generally don't run it on infrastructure that tenants control.
-- [ ] **Expose it through the kcp-front-proxy path mapping** (`--mapping-file`), not directly
-      to tenants. The mapping carries a dedicated proxy client certificate and forwards the
+- [ ] **Expose it through the kcp-front-proxy path mapping** (`--mapping-file`) or the mapping of the
+      virtual workspaces server (`--virtual-workspaces-mapping-file`), not directly to tenants. The mapping carries a dedicated proxy client certificate and forwards the
       authenticated user via configurable user/group/extra headers.
 - [ ] **Only trust forwarded identity headers over verified mTLS.** Accept the user, group,
       and extra headers exclusively from connections presenting a client certificate that

@@ -40,14 +40,20 @@ The root apiserver registers each pattern twice, as is and with a trailing
 `/{trail...}` wildcard, so the pattern matches with and without a kube-like
 API path after it. Precedence between patterns is the ServeMux one: the
 most specific pattern wins regardless of registration order, conflicting
-patterns panic at startup. Requests with a non-canonical path (`//`, `/./`),
-which the ServeMux would redirect, bypass the patterns and reach the
-delegate untouched.
+patterns panic at startup. Requests with a non-canonical path (`//`, `/./`,
+`/../`), which the ServeMux would redirect, are answered with 403.
 
 The `{cluster}` wildcard (`framework.ClusterWildcard`) is resolved by the root
 apiserver - `*` becomes the wildcard cluster, a valid logical cluster name is set
-on the request context, anything else leaves the request unclaimed. Patterns
-without `{cluster}` serve cluster-less requests.
+on the request context, anything else is answered with 403: the root
+apiserver has no index to resolve a workspace path. The segment is classified
+by `pkg/routing/target`. Patterns without `{cluster}` serve cluster-less
+requests.
+
+A request no pattern matches, or no virtual workspace accepts, stays
+unclaimed. It runs through the default handler chain, where the virtual
+workspace authorizer has no opinion on it, so it is answered with 403 unless
+it is for an always-allowed path or from an always-allowed group.
 
 The virtual workspace's `RootPathResolver` then receives the context and a
 `framework.PathMatch`: the request path, the matched wildcards and the trail.
@@ -64,6 +70,14 @@ The delegated apiserver will wrap the s.Handler's director (which usually decide
 which requests to pass to gorestful) and check for the virtual workspace name in the
 context. If it matches, the request is forwarded to the original director, and
 otherwise the request is passed on to the delegate.
+
+## Forwarding requests
+
+A virtual workspace that forwards a request to a backend builds the proxy with
+`pkg/routing/forward`. It states how the backend learns who the caller is -
+request header identity headers, impersonation, or not at all - and removes
+the identity headers, the Authorization header and the impersonation headers a
+client sent. A transport that does not verify the backend is refused.
 
 ## TODOs / drawbacks:
 
