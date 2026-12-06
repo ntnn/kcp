@@ -29,7 +29,7 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/klog/v2"
 
-	"github.com/kcp-dev/kcp/pkg/proxy/authheaders"
+	"github.com/kcp-dev/virtual-workspace-framework/pkg/authheaders"
 )
 
 // forward runs a request through the proxy's rewrite and returns the headers

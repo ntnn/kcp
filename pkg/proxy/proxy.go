@@ -28,8 +28,9 @@ import (
 	"k8s.io/apiserver/pkg/endpoints/request"
 	"k8s.io/klog/v2"
 
+	"github.com/kcp-dev/virtual-workspace-framework/pkg/authheaders"
+
 	"github.com/kcp-dev/kcp/pkg/logging"
-	"github.com/kcp-dev/kcp/pkg/proxy/authheaders"
 	kcpproxy "github.com/kcp-dev/kcp/pkg/server/proxy"
 )
 
