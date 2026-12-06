@@ -22,30 +22,67 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"k8s.io/apiserver/pkg/endpoints/request"
 
 	"github.com/kcp-dev/logicalcluster/v3"
 )
 
-func TestWithShardScopePassesThroughMetrics(t *testing.T) {
+func TestWithScope(t *testing.T) {
 	t.Parallel()
-	nextCalled := false
-	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		nextCalled = true
-		w.WriteHeader(http.StatusOK)
-	})
 
-	h := WithShardScope(next)
-
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://cache.example/metrics", http.NoBody)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-
-	if !nextCalled {
-		t.Fatalf("next handler should be called for top-level /metrics on cache server")
+	type result struct {
+		code    int
+		path    string
+		shard   request.Shard
+		cluster *request.Cluster
 	}
-	if rec.Code != http.StatusOK {
-		t.Errorf("status: got %d, want %d", rec.Code, http.StatusOK)
+	abc := &request.Cluster{Name: "abc"}
+
+	cases := map[string]struct {
+		url      string
+		expected result
+	}{
+		"shard and cluster":            {"/shards/amber/clusters/abc/apis/v1", result{http.StatusOK, "/apis/v1", "amber", abc}},
+		"shard and cluster, no trail":  {"/shards/amber/clusters/abc", result{http.StatusOK, "/", "amber", abc}},
+		"below the service prefix":     {"/services/cache/shards/amber/clusters/abc/apis/v1", result{http.StatusOK, "/apis/v1", "amber", abc}},
+		"wildcards":                    {"/shards/*/clusters/*/apis/v1", result{http.StatusOK, "/apis/v1", "*", &request.Cluster{Wildcard: true}}},
+		"system cluster":               {"/shards/amber/clusters/system:amber/apis", result{http.StatusOK, "/apis", "amber", &request.Cluster{Name: "system:amber"}}},
+		"shard only":                   {"/shards/amber/apis/v1", result{http.StatusOK, "/apis/v1", "amber", &request.Cluster{}}},
+		"shard only, health":           {"/services/cache/shards/amber/healthz", result{http.StatusOK, "/healthz", "amber", &request.Cluster{}}},
+		"bare clusters segment":        {"/shards/amber/clusters", result{http.StatusOK, "/clusters", "amber", &request.Cluster{}}},
+		"metrics":                      {"/metrics", result{code: http.StatusOK, path: "/metrics"}},
+		"health":                       {"/readyz", result{code: http.StatusOK, path: "/readyz"}},
+		"health below service prefix":  {"/services/cache/healthz", result{code: http.StatusOK, path: "/healthz"}},
+		"workspace path as cluster":    {"/shards/amber/clusters/root:org/apis", result{code: http.StatusForbidden}},
+		"malformed cluster":            {"/shards/amber/clusters/Bad!/apis", result{code: http.StatusForbidden}},
+		"malformed shard":              {"/shards/Bad!/clusters/abc/apis", result{code: http.StatusForbidden}},
+		"shard without anything below": {"/shards/amber", result{http.StatusOK, "/", "amber", &request.Cluster{}}},
+		"cluster without a shard":      {"/clusters/abc/apis/v1", result{code: http.StatusForbidden}},
+		"no scope":                     {"/apis/v1", result{code: http.StatusForbidden}},
+		"health subpath":               {"/readyz/ping", result{code: http.StatusForbidden}},
+		"non-canonical":                {"/shards/amber//clusters/abc/apis", result{code: http.StatusForbidden}},
+		"service prefix only":          {"/services/cache", result{code: http.StatusForbidden}},
+	}
+
+	for title, cas := range cases {
+		t.Run(title, func(t *testing.T) {
+			t.Parallel()
+
+			var got result
+			handler := WithScope(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+				got.path = req.URL.Path
+				got.shard = request.ShardFrom(req.Context())
+				got.cluster = request.ClusterFrom(req.Context())
+			}))
+
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, cas.url, http.NoBody))
+			got.code = rec.Code
+
+			assert.Equal(t, cas.expected, got)
+		})
 	}
 }
 
