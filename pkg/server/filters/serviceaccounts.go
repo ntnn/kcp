@@ -24,6 +24,8 @@ import (
 	"gopkg.in/go-jose/go-jose.v2/jwt"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/kcp-dev/virtual-workspace-framework/pkg/routing/target"
 )
 
 // WithInClusterServiceAccountRequestRewrite adds the /clusters/<clusterName> prefix to the request path if the request comes
@@ -74,6 +76,13 @@ func WithInClusterServiceAccountRequestRewrite(handler http.Handler) http.Handle
 				handler.ServeHTTP(w, req)
 				return
 			}
+		}
+
+		// The token is not verified yet, so the claim is whatever the client
+		// wrote: only a logical cluster name may become part of the path.
+		if target.Parse(clusterName).Kind != target.KindName {
+			handler.ServeHTTP(w, req)
+			return
 		}
 
 		req.URL.Path = path.Join("/clusters", clusterName, req.URL.Path)
