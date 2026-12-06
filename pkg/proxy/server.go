@@ -50,8 +50,8 @@ import (
 	frontproxyfilters "github.com/kcp-dev/kcp/pkg/proxy/filters"
 	"github.com/kcp-dev/kcp/pkg/proxy/index"
 	"github.com/kcp-dev/kcp/pkg/proxy/metrics"
+	"github.com/kcp-dev/kcp/pkg/routing/mapping"
 	kcpfilters "github.com/kcp-dev/kcp/pkg/server/filters"
-	kcpproxy "github.com/kcp-dev/kcp/pkg/server/proxy"
 	"github.com/kcp-dev/kcp/pkg/server/requestinfo"
 
 	_ "k8s.io/component-base/metrics/prometheus/workqueue"
@@ -75,11 +75,11 @@ func NewServer(ctx context.Context, c CompletedConfig) (*Server, error) {
 	}
 
 	// load the configured path mappings
-	mappings, err := loadMappings(c.Options.MappingFile)
+	mappings, err := mapping.Load(c.Options.MappingFile)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load mappings from %q: %w", c.Options.MappingFile, err)
 	}
-	hasShardMapping := slices.ContainsFunc(mappings, isShardMapping)
+	hasShardMapping := slices.ContainsFunc(mappings, mapping.Mapping.IsShards)
 
 	// When a mapping for shards is configured, we need to build up an index of which shard hosts
 	// which workspaces and logicalclusters. Ideally we'd start the index controller only if there
@@ -158,27 +158,22 @@ func NewServer(ctx context.Context, c CompletedConfig) (*Server, error) {
 	s.IndexController = index.NewController(ctx, s.KcpSharedInformerFactory.Core().V1alpha1().Shards(), getClientFunc)
 	s.CompletedConfig.ServiceAccounts.SetIndex(s.IndexController)
 
-	handler, err := NewHandler(ctx, mappings)
-	if err != nil {
-		return s, err
-	}
-
 	// The optional auth handler will call the underlying authenticator only if
 	// auth methods are configured directly on the front-proxy *or* if there is
 	// a custom workspace authenticator, i.e. the AdditionalAuthEnabled field
 	// only represents the CLI flag state.
 	failedHandler := frontproxyfilters.NewUnauthorizedHandler()
-	handler = frontproxyfilters.WithOptionalAuthentication(
-		handler,
-		failedHandler,
-		s.completedConfig.AuthenticationInfo.Authenticator,
-		s.CompletedConfig.AdditionalAuthEnabled)
+	authenticate := func(handler http.Handler) http.Handler {
+		return frontproxyfilters.WithOptionalAuthentication(
+			handler,
+			failedHandler,
+			s.completedConfig.AuthenticationInfo.Authenticator,
+			s.CompletedConfig.AdditionalAuthEnabled)
+	}
 
 	// Make the per-workspace authenticator available to the previous middleware
 	// by hooking up a handler and a runtime index.
-	hasWorkspaceAuth := hasShardMapping && kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.WorkspaceAuthentication)
-
-	if hasWorkspaceAuth {
+	if hasShardMapping && kcpfeatures.DefaultFeatureGate.Enabled(kcpfeatures.WorkspaceAuthentication) {
 		// This controller is similar to the index controller, but keeps track of the per-workspace authenticators.
 		ctrl, err := authentication.NewController(ctx, s.KcpSharedInformerFactory.Core().V1alpha1().Shards(), getClientFunc, nil)
 		if err != nil {
@@ -191,12 +186,21 @@ func NewServer(ctx context.Context, c CompletedConfig) (*Server, error) {
 		// a custom authenticator exists or not. This needs to be determined before
 		// the optionalAuthentication middleware can run, as it needs to know about
 		// the workspace authenticator.
-		handler = authentication.WithWorkspaceAuthResolver(handler, s.AuthController)
+		optionalAuthentication := authenticate
+		authenticate = func(handler http.Handler) http.Handler {
+			return authentication.WithWorkspaceAuthResolver(optionalAuthentication(handler), s.AuthController)
+		}
 	}
 
-	if hasShardMapping {
-		// This middleware must happen before the authentication.
-		handler = kcpproxy.WithClusterResolver(handler, mappings, s.IndexController)
+	// The cluster of a request is resolved in the route table, in front of
+	// the authentication.
+	handler, err := newRouter(ctx, routerOptions{
+		Mappings:     mappings,
+		Index:        s.IndexController,
+		Authenticate: authenticate,
+	})
+	if err != nil {
+		return s, err
 	}
 
 	requestInfoFactory := requestinfo.NewFactory()

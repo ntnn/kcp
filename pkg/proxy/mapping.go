@@ -21,79 +21,65 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httputil"
-	"net/url"
-	"os"
-	"strings"
-
-	"sigs.k8s.io/yaml"
 
 	"k8s.io/klog/v2"
 
+	"github.com/kcp-dev/kcp/pkg/index"
 	"github.com/kcp-dev/kcp/pkg/logging"
 	"github.com/kcp-dev/kcp/pkg/proxy/metrics"
-	"github.com/kcp-dev/kcp/pkg/server/proxy"
-	"github.com/kcp-dev/kcp/pkg/server/proxy/types"
+	"github.com/kcp-dev/kcp/pkg/routing/mapping"
+	"github.com/kcp-dev/kcp/pkg/routing/resolve"
 )
 
-func loadMappings(filename string) ([]types.PathMapping, error) {
-	mappingData, err := os.ReadFile(filename)
+// routerOptions configures the route table of the front-proxy.
+type routerOptions struct {
+	Mappings []mapping.Mapping
+	Index    index.Index
+	// Authenticate wraps a handler with the authentication of the
+	// front-proxy. It runs once the cluster of the request is resolved.
+	Authenticate func(http.Handler) http.Handler
+}
+
+// newRouter returns the handler routing requests to the mapped backends.
+func newRouter(ctx context.Context, opts routerOptions) (http.Handler, error) {
+	logger := klog.FromContext(ctx)
+
+	// Logical clusters are reached one at a time and by their public names only.
+	shardResolver, err := resolve.New(resolve.Options{Index: opts.Index})
+	if err != nil {
+		return nil, err
+	}
+	// A mapped backend may serve requests across all logical clusters.
+	mappedResolver, err := resolve.New(resolve.Options{
+		Index:         opts.Index,
+		AllowWildcard: true,
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	var mapping []types.PathMapping
-	if err := yaml.Unmarshal(mappingData, &mapping); err != nil {
-		return nil, err
-	}
+	routes := make([]mapping.Route, 0, len(opts.Mappings))
+	for _, m := range opts.Mappings {
+		logger.V(2).Info("adding mapping", "mapping", m)
 
-	// /clusters/ is routed by the built-in shard handler; a more specific
-	// mapping below it would take precedence in the mux.
-	for _, m := range mapping {
-		if strings.HasPrefix(m.Path, "/clusters/") && !isShardMapping(m) {
-			return nil, fmt.Errorf("invalid mapping path %q: paths below /clusters/ are reserved", m.Path)
-		}
-	}
-
-	return mapping, nil
-}
-
-func isShardMapping(m types.PathMapping) bool {
-	return m.Path == "/clusters/"
-}
-
-func NewHandler(ctx context.Context, mappings []types.PathMapping) (http.Handler, error) {
-	handlers := proxy.HttpHandler{
-		Mappings: types.HttpHandlerMappings{},
-	}
-
-	logger := klog.FromContext(ctx)
-	for _, m := range mappings {
-		logger.WithValues("mapping", m).V(2).Info("adding mapping")
-
-		u, err := url.Parse(m.Backend)
+		backend, err := m.BackendURL()
 		if err != nil {
-			return nil, fmt.Errorf("failed to create path mapping for path %q: failed to parse URL %q: %w", m.Path, m.Backend, err)
+			return nil, fmt.Errorf("failed to create path mapping for path %q: %w", m.Path, err)
 		}
-
-		transport, err := newTransport(m.ProxyClientCert, m.ProxyClientKey, m.BackendServerCA)
+		transport, err := m.Transport()
 		if err != nil {
 			return nil, fmt.Errorf("failed to create path mapping for path %q: %w", m.Path, err)
 		}
 
-		var handler http.Handler
-		if isShardMapping(m) {
-			clusterProxy := newShardReverseProxy(logger)
-			clusterProxy.Transport = transport
-			clusterProxy.ErrorHandler = metrics.NewProxyErrorHandler()
-			handler = clusterProxy
+		var proxy *httputil.ReverseProxy
+		if m.IsShards() {
+			proxy = newShardReverseProxy(logger)
 		} else {
-			// TODO: handle virtual workspace apiservers per shard
-			proxy := httputil.NewSingleHostReverseProxy(u)
-			proxy.Transport = transport
-			proxy.ErrorHandler = metrics.NewProxyErrorHandler()
+			proxy = httputil.NewSingleHostReverseProxy(backend)
 			proxy.ErrorLog = logging.NewReverseProxyErrorLog(logger)
-			handler = proxy
 		}
+		proxy.Transport = transport
+		proxy.ErrorHandler = metrics.NewProxyErrorHandler()
 
 		userHeader := "X-Remote-User"
 		groupHeader := "X-Remote-Group"
@@ -108,21 +94,25 @@ func NewHandler(ctx context.Context, mappings []types.PathMapping) (http.Handler
 			extraHeaderPrefix = m.ExtraHeaderPrefix
 		}
 
-		handler = WithProxyAuthHeaders(handler, userHeader, groupHeader, extraHeaderPrefix)
-
-		logger.V(2).WithValues("path", m.Path).Info("adding handler")
-		if m.Path == "/" {
-			handlers.DefaultHandler = handler
-		} else {
-			handlers.Mappings = append(handlers.Mappings, types.HttpHandlerMapping{
-				Weight:  len(m.Path),
-				Path:    m.Path,
-				Handler: handler,
-			})
+		var handler http.Handler = WithProxyAuthHeaders(proxy, userHeader, groupHeader, extraHeaderPrefix)
+		handler = opts.Authenticate(handler)
+		if m.IsShards() {
+			handler = withShardRoute(handler, opts.Index)
 		}
+
+		routes = append(routes, mapping.Route{
+			Mapping: m,
+			Handler: handler,
+		})
 	}
 
-	handlers.Mappings.Sort()
-
-	return &handlers, nil
+	return mapping.NewMux(mapping.MuxOptions{
+		Routes: routes,
+		Resolve: func(m mapping.Mapping, next http.Handler) http.Handler {
+			if m.IsShards() {
+				return shardResolver.Handler(next)
+			}
+			return mappedResolver.Handler(next)
+		},
+	})
 }

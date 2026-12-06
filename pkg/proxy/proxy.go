@@ -17,12 +17,9 @@ limitations under the License.
 package proxy
 
 import (
-	"crypto/tls"
-	"crypto/x509"
 	"fmt"
 	"net/http"
 	"net/http/httputil"
-	"os"
 
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/apiserver/pkg/endpoints/request"
@@ -31,31 +28,7 @@ import (
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/authheaders"
 
 	"github.com/kcp-dev/kcp/pkg/logging"
-	kcpproxy "github.com/kcp-dev/kcp/pkg/server/proxy"
 )
-
-func newTransport(clientCert, clientKeyFile, caFile string) (*http.Transport, error) {
-	caCert, err := os.ReadFile(caFile)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read CA file %q: %w", caFile, err)
-	}
-
-	caCertPool := x509.NewCertPool()
-	caCertPool.AppendCertsFromPEM(caCert)
-
-	cert, err := tls.LoadX509KeyPair(clientCert, clientKeyFile)
-	if err != nil {
-		return nil, fmt.Errorf("failed to load client certificate %q or key %q: %w", clientCert, clientKeyFile, err)
-	}
-
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.TLSClientConfig = &tls.Config{
-		Certificates: []tls.Certificate{cert},
-		RootCAs:      caCertPool,
-	}
-
-	return transport, nil
-}
 
 // WithProxyAuthHeaders does client cert termination by extracting the user and groups and
 // passing them through access headers to the shard.
@@ -73,7 +46,7 @@ func WithProxyAuthHeaders(delegate http.Handler, userHeader, groupHeader string,
 
 func newShardReverseProxy(logger klog.Logger) *httputil.ReverseProxy {
 	rewrite := func(pr *httputil.ProxyRequest) {
-		shardURL := kcpproxy.ShardURLFrom(pr.In.Context())
+		shardURL := shardURLFrom(pr.In.Context())
 		if shardURL == nil {
 			// should not happen if wiring is correct
 			utilruntime.HandleError(fmt.Errorf("no shard URL found in request context"))
@@ -85,6 +58,8 @@ func newShardReverseProxy(logger klog.Logger) *httputil.ReverseProxy {
 		pr.Out.URL.Scheme = shardURL.Scheme
 		pr.Out.URL.Host = shardURL.Host
 		pr.Out.URL.Path = shardURL.Path
+		pr.Out.URL.RawPath = ""
+		pr.Out.URL.RawQuery = shardURL.RawQuery
 	}
 	return &httputil.ReverseProxy{Rewrite: rewrite, ErrorLog: logging.NewReverseProxyErrorLog(logger)}
 }

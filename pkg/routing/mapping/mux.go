@@ -35,7 +35,7 @@ type MuxOptions struct {
 	Routes []Route
 	// Resolve wraps the handler of every route that is for a cluster with the
 	// resolution of that cluster. Required if there is such a route.
-	Resolve func(http.Handler) http.Handler
+	Resolve func(Mapping, http.Handler) http.Handler
 }
 
 // NewMux returns the route table of the routes.
@@ -54,7 +54,7 @@ func NewMux(opts MuxOptions) (http.Handler, error) {
 			if opts.Resolve == nil {
 				return nil, fmt.Errorf("route for path %q is for a cluster, but there is nothing to resolve it", route.Mapping.Path)
 			}
-			handler = opts.Resolve(handler)
+			handler = opts.Resolve(route.Mapping, handler)
 		}
 		for _, pattern := range route.Mapping.patterns() {
 			if err := handle(mux, pattern, handler); err != nil {

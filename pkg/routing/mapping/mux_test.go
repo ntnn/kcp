@@ -37,7 +37,7 @@ func named(path, name string) Route {
 }
 
 // markResolved stands in for the cluster resolution.
-func markResolved(next http.Handler) http.Handler {
+func markResolved(_ Mapping, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		req.Header.Set("X-Resolved", req.PathValue("cluster"))
 		next.ServeHTTP(w, req)

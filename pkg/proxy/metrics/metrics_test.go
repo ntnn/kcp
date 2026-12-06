@@ -30,7 +30,7 @@ import (
 
 	"k8s.io/component-base/metrics/testutil"
 
-	"github.com/kcp-dev/kcp/pkg/server/proxy"
+	"github.com/kcp-dev/kcp/pkg/routing/resolve"
 )
 
 func TestCategorizeTLSError(t *testing.T) {
@@ -360,7 +360,7 @@ func TestWithLatencyTracking(t *testing.T) {
 			// context that the outer middlewares never see.
 			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if tt.shard != "" {
-					proxy.WithShardName(r.Context(), tt.shard)
+					resolve.WithShardName(r.Context(), tt.shard)
 				}
 				w.WriteHeader(http.StatusOK)
 			})
