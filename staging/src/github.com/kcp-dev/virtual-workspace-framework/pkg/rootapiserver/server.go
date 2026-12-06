@@ -146,21 +146,23 @@ func getRootHandlerChain(c CompletedConfig, delegateAPIServer genericapiserver.D
 
 // newPatternRouter routes requests by the virtual workspaces' path patterns.
 // Requests matching no pattern go to delegate unclaimed.
-// Requests with a non-canonical path bypass the mux, which would redirect
-// them, and go to delegate untouched.
+// Requests with a non-canonical path, which the mux would redirect,
+// are rejected with 403.
 // Panics on malformed or conflicting patterns.
 func newPatternRouter(vws []NamedVirtualWorkspace, delegate http.Handler) http.Handler {
+	forbidden := target.Forbidden()
+
 	mux := http.NewServeMux()
 	mux.Handle("/", delegate)
 	for pattern, vws := range byPattern(vws) {
-		handler := newResolveHandler(vws, delegate)
+		handler := newResolveHandler(vws, delegate, forbidden)
 		mux.Handle(pattern, handler)
 		mux.Handle(pattern+"/{"+framework.TrailWildcard+"...}", handler)
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if escaped := req.URL.EscapedPath(); cleanPath(escaped) != escaped {
-			delegate.ServeHTTP(w, req)
+			forbidden.ServeHTTP(w, req)
 			return
 		}
 		mux.ServeHTTP(w, req)
@@ -210,9 +212,7 @@ func byPattern(vws []NamedVirtualWorkspace) map[string][]NamedVirtualWorkspace {
 // and lets the first accepting virtual workspace claim the request before delegating.
 // Requests whose cluster is neither the wildcard nor a logical cluster name are rejected with 403.
 // Requests no virtual workspace accepts are delegated unclaimed.
-func newResolveHandler(vws []NamedVirtualWorkspace, delegate http.Handler) http.Handler {
-	forbidden := target.Forbidden()
-
+func newResolveHandler(vws []NamedVirtualWorkspace, delegate, forbidden http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		ctx := req.Context()
 		if segment := req.PathValue(framework.ClusterWildcard); segment != "" {

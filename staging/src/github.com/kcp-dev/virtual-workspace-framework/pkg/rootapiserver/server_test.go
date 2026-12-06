@@ -159,14 +159,6 @@ func TestPatternRouter(t *testing.T) {
 			wantPath:    "/apis/v1",
 			wantCluster: &request.Cluster{Name: "abc"},
 		},
-		"non-canonical path passes unclaimed and unchanged": {
-			url:      "/apis//foo/./bar",
-			wantPath: "/apis//foo/./bar",
-		},
-		"non-canonical VW path passes unclaimed and unchanged": {
-			url:      "/services/admin//apis",
-			wantPath: "/services/admin//apis",
-		},
 		"unmatched passes unclaimed": {
 			url:      "/services/other/clusters/abc/apis/v1",
 			wantPath: "/services/other/clusters/abc/apis/v1",
@@ -232,7 +224,7 @@ func TestValidatePatterns(t *testing.T) {
 	require.ErrorContains(t, validatePatterns([]NamedVirtualWorkspace{named("a", acceptAll)}), `virtual workspace "a" has no path patterns`)
 }
 
-func TestPatternRouterRejectsInvalidCluster(t *testing.T) {
+func TestPatternRouterRejects(t *testing.T) {
 	t.Parallel()
 
 	vws := []NamedVirtualWorkspace{
@@ -243,6 +235,9 @@ func TestPatternRouterRejectsInvalidCluster(t *testing.T) {
 		"workspace path is not a cluster": "/services/apiexport/root:org/export/clusters/root:org/apis/v1",
 		"invalid cluster segment":         "/services/apiexport/root:org/export/clusters/Bad!/apis/v1",
 		"escaped slash in cluster":        "/services/apiexport/root:org/export/clusters/root%2Forg/apis/v1",
+		"non-canonical path":              "/apis//foo/./bar",
+		"non-canonical VW path":           "/services/apiexport/root:org/export//clusters/abc",
+		"parent segment":                  "/services/apiexport/root:org/export/clusters/abc/../def",
 	}
 
 	for name, url := range tests {
