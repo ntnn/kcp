@@ -15,6 +15,7 @@ linters:
     - errcheck
     - errchkjson
     - fatcontext
+    - forbidigo
     - gocritic
     - godot
     - goprintffuncname
@@ -41,6 +42,16 @@ linters:
   # - predeclared
   # - goconst
   settings:
+    forbidigo:
+      analyze-types: true
+      forbid:
+        # Requests are forwarded by routing/forward, which decides in one place
+        # which identity and which credentials reach a backend.
+        - pattern: ^httputil\.(ReverseProxy|NewSingleHostReverseProxy)$
+          pkg: ^net/http/httputil$
+          msg: forward requests with github.com/kcp-dev/virtual-workspace-framework/pkg/routing/forward
+        - pattern: InsecureSkipVerify
+          msg: a backend's certificate must be verified
     gocritic:
       disabled-checks:
         - appendAssign
@@ -124,6 +135,12 @@ linters:
       - legacy
       - std-error-handling
     rules:
+      - linters:
+          - forbidigo
+        path: pkg/routing/forward/
+      - linters:
+          - forbidigo
+        path: _test\.go$
       - linters:
           - gosec
         path: test/e2e/*
