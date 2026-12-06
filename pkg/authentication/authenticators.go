@@ -26,28 +26,39 @@ import (
 	"k8s.io/apiserver/pkg/endpoints/request"
 	"k8s.io/klog/v2"
 
-	"github.com/kcp-dev/kcp/pkg/index"
+	"github.com/kcp-dev/kcp/pkg/routing/resolve"
 )
 
-func NewStandaloneWorkspaceAuthenticator(clusterIndex *index.State, authIndex AuthenticatorIndex) authenticator.Request {
+// NewStandaloneWorkspaceAuthenticator returns an authenticator that
+// authenticates a request with the authenticator of its workspace type.
+func NewStandaloneWorkspaceAuthenticator(clusterIndex resolve.Index, authIndex AuthenticatorIndex) authenticator.Request {
 	return authenticator.RequestFunc(func(req *http.Request) (*authenticator.Response, bool, error) {
-		clusterName, err := request.ClusterNameFrom(req.Context())
-		if err != nil {
-			klog.FromContext(req.Context()).V(4).Info("standalone workspace authenticator skipped: request has no cluster context", "path", req.URL.Path, "err", err)
-			return nil, false, nil
-		}
+		ctx := req.Context()
 
-		result, found := clusterIndex.Lookup(clusterName.Path())
-		if !found {
-			return nil, false, nil
+		wsType := resolve.WorkspaceTypeFrom(ctx)
+		if wsType.Empty() {
+			// A request that is passed into the authenticator directly did
+			// not go through the handler chain that resolves its cluster,
+			// as the TokenReviews built in the kube fork, which only carry
+			// the cluster name.
+			clusterName, err := request.ClusterNameFrom(ctx)
+			if err != nil {
+				klog.FromContext(ctx).V(4).Info("standalone workspace authenticator skipped: request has no cluster context", "path", req.URL.Path, "err", err)
+				return nil, false, nil
+			}
+			result, found := clusterIndex.Lookup(clusterName.Path())
+			if !found {
+				return nil, false, nil
+			}
+			wsType = result.Type
 		}
 
 		// workspacemounts have no type
-		if result.Type.Empty() {
+		if wsType.Empty() {
 			return nil, false, nil
 		}
 
-		reqAuthenticator, ok := authIndex.Lookup(result.Type)
+		reqAuthenticator, ok := authIndex.Lookup(wsType)
 		if !ok {
 			return nil, false, nil
 		}
