@@ -18,19 +18,23 @@ package options
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/spf13/pflag"
 
+	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/rest"
 
 	kcpkubernetesinformers "github.com/kcp-dev/client-go/informers"
 	kcpinformers "github.com/kcp-dev/sdk/client/informers/externalversions"
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/rootapiserver"
 
+	"github.com/kcp-dev/kcp/pkg/routing/mapping"
 	adminoptions "github.com/kcp-dev/kcp/pkg/virtual/admin/options"
 	apiexportoptions "github.com/kcp-dev/kcp/pkg/virtual/apiexport/options"
 	apiresourceschemaoptions "github.com/kcp-dev/kcp/pkg/virtual/apiresourceschema/options"
 	initializingworkspacesoptions "github.com/kcp-dev/kcp/pkg/virtual/initializingworkspaces/options"
+	"github.com/kcp-dev/kcp/pkg/virtual/mapped"
 	migratingworkspacesoptions "github.com/kcp-dev/kcp/pkg/virtual/migratingworkspaces/options"
 	replicationoptions "github.com/kcp-dev/kcp/pkg/virtual/replication/options"
 	terminatingworkspaceoptions "github.com/kcp-dev/kcp/pkg/virtual/terminatingworkspaces/options"
@@ -44,6 +48,10 @@ type Options struct {
 	InitializingWorkspaces *initializingworkspacesoptions.InitializingWorkspaces
 	MigratingWorkspaces    *migratingworkspacesoptions.MigratingWorkspaces
 	TerminatingWorkspaces  *terminatingworkspaceoptions.TerminatingWorkspaces
+
+	// MappingFile lists additional paths below the root path prefix and the
+	// backends their requests are forwarded to.
+	MappingFile string
 }
 
 func NewOptions() *Options {
@@ -74,6 +82,10 @@ func (o *Options) AddFlags(fs *pflag.FlagSet) {
 	o.TerminatingWorkspaces.AddFlags(fs, virtualWorkspacesFlagPrefix)
 	o.APIExport.AddFlags(fs, virtualWorkspacesFlagPrefix)
 	o.APIResourceSchema.AddFlags(fs, virtualWorkspacesFlagPrefix)
+
+	fs.StringVar(&o.MappingFile, virtualWorkspacesFlagPrefix+"mapping-file", o.MappingFile,
+		"Config file mapping additional paths below the virtual workspaces path prefix to backends, in the format of the front-proxy mapping file. "+
+			"The backend is told the authenticated user in the request header identity headers and has to authorize the request.")
 }
 
 // NewVirtualWorkspaces builds the configured virtual workspaces.
@@ -142,7 +154,36 @@ func (o *Options) NewVirtualWorkspaces(
 		return nil, err
 	}
 
-	return all, nil
+	if o.MappingFile == "" {
+		return all, nil
+	}
+	mappings, err := mapping.Load(o.MappingFile)
+	if err != nil {
+		return nil, err
+	}
+	mappedVWs, err := mapped.NewVirtualWorkspaces(rootPathPrefix, mappings, builtInNames(rootPathPrefix, all))
+	if err != nil {
+		return nil, err
+	}
+
+	return Merge(all, mappedVWs)
+}
+
+// builtInNames returns the path elements directly below rootPathPrefix that
+// the virtual workspaces are served at.
+func builtInNames(rootPathPrefix string, vws []rootapiserver.NamedVirtualWorkspace) sets.Set[string] {
+	names := sets.New[string]()
+	for _, vw := range vws {
+		for _, pattern := range vw.Patterns {
+			below, ok := strings.CutPrefix(pattern, strings.TrimRight(rootPathPrefix, "/")+"/")
+			if !ok {
+				continue
+			}
+			name, _, _ := strings.Cut(below, "/")
+			names.Insert(name)
+		}
+	}
+	return names
 }
 
 func Merge(sets ...[]rootapiserver.NamedVirtualWorkspace) ([]rootapiserver.NamedVirtualWorkspace, error) {

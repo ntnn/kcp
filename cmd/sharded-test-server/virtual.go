@@ -189,7 +189,20 @@ func newVirtualWorkspace(ctx context.Context, index int, servingCA *crypto.CA, h
 		return nil, err
 	}
 
+	// A mapping of the virtual workspaces server, for the tests of it.
+	mappingFile, err := helpers.WriteVirtualWorkspacesMapping(
+		filepath.Join(workDirPath, ".kcp"),
+		servingCA,
+		servingCAPath,
+		filepath.Join(workDirPath, ".kcp-front-proxy", "requestheader.crt"),
+		filepath.Join(workDirPath, ".kcp-front-proxy", "requestheader.key"),
+	)
+	if err != nil {
+		return nil, err
+	}
+
 	args := []string{
+		fmt.Sprintf("--virtual-workspaces-mapping-file=%s", mappingFile),
 		fmt.Sprintf("--kubeconfig=%s", kubeconfigPath),
 		fmt.Sprintf("--external-logical-cluster-admin-kubeconfig=%s", externalLogicalClusterAdminKubeconfigPath),
 		fmt.Sprintf("--cache-kubeconfig=%s", cacheServerConfigPath),

@@ -32,6 +32,7 @@ import (
 
 	"github.com/kcp-dev/sdk/testing/third_party/library-go/crypto"
 
+	"github.com/kcp-dev/kcp/cmd/test-server/helpers"
 	shard "github.com/kcp-dev/kcp/cmd/test-server/kcp"
 )
 
@@ -129,6 +130,18 @@ func start(shardFlags []string, workDirPath, logDirPath string, quiet bool) erro
 		return fmt.Errorf("failed to create mounts proxy client cert: %w", err)
 	}
 
+	// A mapping of the embedded virtual workspaces server, for the tests of it.
+	vwMappingFile, err := helpers.WriteVirtualWorkspacesMapping(
+		filepath.Join(workDirPath, ".kcp"),
+		requestHeaderCA,
+		filepath.Join(workDirPath, ".kcp", "requestheader-ca.crt"),
+		filepath.Join(workDirPath, ".kcp", "mounts-proxy.crt"),
+		filepath.Join(workDirPath, ".kcp", "mounts-proxy.key"),
+	)
+	if err != nil {
+		return err
+	}
+
 	logFilePath := filepath.Join(workDirPath, ".kcp", "kcp.log")
 	if logDirPath != "" {
 		logFilePath = filepath.Join(logDirPath, "kcp.log")
@@ -149,6 +162,7 @@ func start(shardFlags []string, workDirPath, logDirPath string, quiet bool) erro
 			"--mount-proxy-client-cert-file", filepath.Join(workDirPath, ".kcp", "mounts-proxy.crt"),
 			"--mount-proxy-client-key-file", filepath.Join(workDirPath, ".kcp", "mounts-proxy.key"),
 			"--mount-proxy-server-ca-file", filepath.Join(workDirPath, ".kcp", "apiserver.crt"),
+			"--virtual-workspaces-mapping-file", vwMappingFile,
 		),
 	)
 	if err := s.Start(ctx, quiet); err != nil {
