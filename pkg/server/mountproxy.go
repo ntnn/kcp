@@ -29,15 +29,13 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apiserver/pkg/audit"
-	"k8s.io/apiserver/pkg/authentication/user"
 	"k8s.io/apiserver/pkg/authorization/authorizer"
 	"k8s.io/apiserver/pkg/endpoints/handlers/responsewriters"
 	"k8s.io/apiserver/pkg/endpoints/request"
 	"k8s.io/klog/v2"
 
 	tenancyv1alpha1 "github.com/kcp-dev/sdk/apis/tenancy/v1alpha1"
-	"github.com/kcp-dev/virtual-workspace-framework/pkg/authheaders"
-	"github.com/kcp-dev/virtual-workspace-framework/pkg/impersonation"
+	"github.com/kcp-dev/virtual-workspace-framework/pkg/routing/forward"
 
 	"github.com/kcp-dev/kcp/pkg/logging"
 	"github.com/kcp-dev/kcp/pkg/mounts"
@@ -116,6 +114,45 @@ func WithMountProxy(apiHandler http.Handler, transport http.RoundTripper, authz 
 		panic("an authorizer is required for the mount proxy")
 	}
 
+	// The caller's credentials never reach the target; the identity the shard
+	// authenticated is forwarded in the request header identity headers.
+	proxy, err := forward.New(forward.Options{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(resolve.MountFrom(pr.In.Context()).URL)
+			// Set, not Add: this replaces any value the client sent, so only a
+			// count this shard or another kcp shard wrote is ever forwarded.
+			pr.Out.Header.Set(mounts.HopsHeader, strconv.Itoa(mounts.HopsFrom(pr.In.Header)+1))
+		},
+		Transport: transport,
+		Identity:  forward.IdentityRequestHeader,
+		ErrorLog:  logging.NewReverseProxyErrorLog(klog.Background()),
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			ctx := r.Context()
+			mount := resolve.MountFrom(ctx)
+			logger := klog.FromContext(ctx).WithValues("workspace", mount.Workspace.String(), "mountTarget", mount.URL.Scheme+"://"+mount.URL.Host)
+			if logging.IsClientDisconnect(ctx, err) {
+				// Routine for a long-running request such as a watch: there is
+				// no client left to answer, and this is not a fault of ours or
+				// of the mount target.
+				logger.V(4).Info("client went away while forwarding request to mount target", "err", err)
+				return
+			}
+			logger.Error(err, "failed to forward request to mount target")
+			responsewriters.ErrorNegotiated(
+				&apierrors.StatusError{ErrStatus: metav1.Status{
+					Status:  metav1.StatusFailure,
+					Code:    http.StatusBadGateway,
+					Reason:  metav1.StatusReasonServiceUnavailable,
+					Message: fmt.Sprintf("the mount target of workspace %q is unavailable", mount.Workspace.String()),
+				}},
+				errorCodecs, schema.GroupVersion{}, w, r,
+			)
+		},
+	})
+	if err != nil {
+		panic(err)
+	}
+
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		target := resolve.MountFrom(req.Context())
 		if target == nil {
@@ -180,54 +217,7 @@ func WithMountProxy(apiHandler http.Handler, transport http.RoundTripper, authz 
 			return
 		}
 
-		proxy := &httputil.ReverseProxy{
-			Transport: transport,
-			ErrorLog:  logging.NewReverseProxyErrorLog(logger),
-			Rewrite: func(pr *httputil.ProxyRequest) {
-				pr.SetURL(target.URL)
-				setMountProxyHeaders(pr.Out.Header, u, hops+1)
-			},
-			ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-				if logging.IsClientDisconnect(r.Context(), err) {
-					// Routine for a long-running request such as a watch: there is
-					// no client left to answer, and this is not a fault of ours or
-					// of the mount target.
-					logger.V(4).Info("client went away while forwarding request to mount target", "err", err)
-					return
-				}
-				logger.Error(err, "failed to forward request to mount target")
-				responsewriters.ErrorNegotiated(
-					&apierrors.StatusError{ErrStatus: metav1.Status{
-						Status:  metav1.StatusFailure,
-						Code:    http.StatusBadGateway,
-						Reason:  metav1.StatusReasonServiceUnavailable,
-						Message: fmt.Sprintf("the mount target of workspace %q is unavailable", target.Workspace.String()),
-					}},
-					errorCodecs, schema.GroupVersion{}, w, r,
-				)
-			},
-		}
-
 		logger.V(4).Info("forwarding request to mount target")
 		proxy.ServeHTTP(w, req)
 	})
-}
-
-// setMountProxyHeaders prepares the headers of a request forwarded to a mount
-// target: the caller's own credentials and impersonation headers are removed,
-// and the identity the shard authenticated replaces any inbound identity
-// headers. Anonymous callers are forwarded without identity headers.
-func setMountProxyHeaders(header http.Header, u user.Info, hops int) {
-	// Set, not Add: this replaces any value the client sent, so only a count this
-	// shard or another kcp shard wrote is ever forwarded.
-	header.Set(mounts.HopsHeader, strconv.Itoa(hops))
-
-	header.Del("Authorization")
-	impersonation.ScrubHeaders(header)
-
-	if u == nil || u.GetName() == user.Anonymous {
-		authheaders.ClearAuthHeaders(header, authheaders.DefaultUserHeader, authheaders.DefaultGroupHeader, authheaders.DefaultExtraHeaderPrefix)
-		return
-	}
-	authheaders.SetAuthHeaders(header, u, authheaders.DefaultUserHeader, authheaders.DefaultGroupHeader, authheaders.DefaultExtraHeaderPrefix)
 }
