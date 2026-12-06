@@ -20,9 +20,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/http/httputil"
 
 	"k8s.io/klog/v2"
+
+	"github.com/kcp-dev/virtual-workspace-framework/pkg/routing/forward"
 
 	"github.com/kcp-dev/kcp/pkg/index"
 	"github.com/kcp-dev/kcp/pkg/logging"
@@ -71,30 +72,26 @@ func newRouter(ctx context.Context, opts routerOptions) (http.Handler, error) {
 			return nil, fmt.Errorf("failed to create path mapping for path %q: %w", m.Path, err)
 		}
 
-		var proxy *httputil.ReverseProxy
+		rewrite := rewriteToBackend(backend)
 		if m.IsShards() {
-			proxy = newShardReverseProxy(logger)
-		} else {
-			proxy = httputil.NewSingleHostReverseProxy(backend)
-			proxy.ErrorLog = logging.NewReverseProxyErrorLog(logger)
+			rewrite = rewriteToShard
 		}
-		proxy.Transport = transport
-		proxy.ErrorHandler = metrics.NewProxyErrorHandler()
-
-		userHeader := "X-Remote-User"
-		groupHeader := "X-Remote-Group"
-		extraHeaderPrefix := "X-Remote-Extra-"
-		if m.UserHeader != "" {
-			userHeader = m.UserHeader
+		// The backend authenticates tokens and evaluates impersonation
+		// itself, so the caller's credentials are passed on.
+		handler, err := forward.New(forward.Options{
+			Rewrite:           rewrite,
+			Transport:         transport,
+			Identity:          forward.IdentityRequestHeader,
+			PassCredentials:   true,
+			UserHeader:        m.UserHeader,
+			GroupHeader:       m.GroupHeader,
+			ExtraHeaderPrefix: m.ExtraHeaderPrefix,
+			ErrorHandler:      metrics.NewProxyErrorHandler(),
+			ErrorLog:          logging.NewReverseProxyErrorLog(logger),
+		})
+		if err != nil {
+			return nil, fmt.Errorf("failed to create path mapping for path %q: %w", m.Path, err)
 		}
-		if m.GroupHeader != "" {
-			groupHeader = m.GroupHeader
-		}
-		if m.ExtraHeaderPrefix != "" {
-			extraHeaderPrefix = m.ExtraHeaderPrefix
-		}
-
-		var handler http.Handler = WithProxyAuthHeaders(proxy, userHeader, groupHeader, extraHeaderPrefix)
 		handler = opts.Authenticate(handler)
 		if m.IsShards() {
 			handler = withShardRoute(handler, opts.Index)
