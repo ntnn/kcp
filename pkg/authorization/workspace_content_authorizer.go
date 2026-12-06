@@ -31,13 +31,14 @@ import (
 	kcpkubernetesinformers "github.com/kcp-dev/client-go/informers"
 	rbacv1listers "github.com/kcp-dev/client-go/listers/rbac/v1"
 	corev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
+	"github.com/kcp-dev/virtual-workspace-framework/pkg/routing/target"
 	rbacwrapper "github.com/kcp-dev/virtual-workspace-framework/pkg/wrappers/rbac"
 
 	"github.com/kcp-dev/kcp/pkg/authorization/shardpaths"
 )
 
 const (
-	WorkspaceAccessNotPermittedReason = "workspace access not permitted"
+	WorkspaceAccessNotPermittedReason = target.AccessNotPermittedReason
 )
 
 func NewWorkspaceContentAuthorizer(localInformers, globalInformers kcpkubernetesinformers.SharedInformerFactory, getLogicalCluster LogicalClusterGetter) func(delegate authorizer.Authorizer) authorizer.Authorizer {
