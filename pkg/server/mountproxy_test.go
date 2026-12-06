@@ -39,7 +39,7 @@ import (
 
 	"github.com/kcp-dev/kcp/pkg/index"
 	"github.com/kcp-dev/kcp/pkg/mounts"
-	"github.com/kcp-dev/kcp/pkg/server/filters"
+	"github.com/kcp-dev/kcp/pkg/routing/resolve"
 )
 
 const (
@@ -90,14 +90,14 @@ func TestWithLocalProxy_MountIsResolvedNotForwarded(t *testing.T) {
 	t.Parallel()
 
 	var (
-		gotTarget  *filters.MountTarget
+		gotTarget  *resolve.Mount
 		gotCluster *request.Cluster
 		gotPath    string
 		called     bool
 	)
 	downstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		called = true
-		gotTarget = filters.MountTargetFrom(r.Context())
+		gotTarget = resolve.MountFrom(r.Context())
 		gotCluster = request.ClusterFrom(r.Context())
 		gotPath = r.URL.Path
 		w.WriteHeader(http.StatusOK)
@@ -166,7 +166,7 @@ func TestWithLocalProxy_MountWithInsecureURLIsNotRouted(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/clusters/root:mnt/api/v1/secrets", http.NoBody)
 			rr := httptest.NewRecorder()
 			h.ServeHTTP(rr, req)
-			require.Equal(t, http.StatusNotFound, rr.Code, "body=%s", rr.Body.String())
+			require.Equal(t, http.StatusForbidden, rr.Code, "body=%s", rr.Body.String())
 		})
 	}
 }

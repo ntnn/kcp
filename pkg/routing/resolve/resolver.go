@@ -70,6 +70,10 @@ type Options struct {
 	// neither shard nor workspace type. Whoever sets it must reject such
 	// requests once the caller is known.
 	PassUnknownName bool
+	// PassUnavailableName accepts a cluster name although the index marks
+	// its workspace unavailable. kcp itself reaches logical clusters by name
+	// and has to keep working on one that is not available to its users.
+	PassUnavailableName bool
 }
 
 func (o *Options) validate() error {
@@ -129,7 +133,7 @@ func (resolver *Resolver) lookup(ctx context.Context, parsed target.Target) (con
 		logger.V(4).Info("unknown cluster")
 		return nil, ErrForbidden
 	}
-	if result.ErrorCode != 0 {
+	if result.ErrorCode != 0 && (parsed.Kind != target.KindName || !resolver.opts.PassUnavailableName) {
 		return nil, &UnavailableError{Code: result.ErrorCode}
 	}
 	if resolver.opts.Shard != "" && result.Shard != resolver.opts.Shard {

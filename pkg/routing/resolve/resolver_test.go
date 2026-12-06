@@ -47,6 +47,7 @@ func testIndex() fakeIndex {
 		"root:remote":    {Shard: "beta", Cluster: "def", Type: logicalcluster.NewPath("root:universal")},
 		"def":            {Shard: "beta", Cluster: "def", Type: logicalcluster.NewPath("root:universal")},
 		"root:broken":    {Shard: "alpha", Cluster: "ghi", ErrorCode: http.StatusServiceUnavailable},
+		"ghi":            {Shard: "alpha", Cluster: "ghi", ErrorCode: http.StatusServiceUnavailable},
 		"root:mount":     {Shard: "alpha", URL: "https://mount.example.com/clusters/target"},
 		"root:badmount":  {Shard: "alpha", URL: "http://mount.example.com"},
 		"orphan:mount":   {Shard: "alpha", URL: "https://mount.example.com"},
@@ -95,7 +96,13 @@ func TestResolver_Resolve(t *testing.T) {
 			cluster: &request.Cluster{Name: "system:admin"},
 			shard:   "alpha",
 		}, nil},
-		"unavailable": {Options{}, "root:broken", resolved{}, &UnavailableError{Code: http.StatusServiceUnavailable}},
+		"unavailable":                      {Options{}, "root:broken", resolved{}, &UnavailableError{Code: http.StatusServiceUnavailable}},
+		"unavailable name":                 {Options{}, "ghi", resolved{}, &UnavailableError{Code: http.StatusServiceUnavailable}},
+		"unavailable path is never passed": {Options{PassUnavailableName: true}, "root:broken", resolved{}, &UnavailableError{Code: http.StatusServiceUnavailable}},
+		"unavailable name passed": {Options{PassUnavailableName: true}, "ghi", resolved{
+			cluster: &request.Cluster{Name: "ghi"},
+			shard:   "alpha",
+		}, nil},
 		"other shard, every shard accepted": {Options{}, "root:remote", resolved{
 			cluster:       &request.Cluster{Name: "def"},
 			shard:         "beta",
