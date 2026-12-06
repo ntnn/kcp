@@ -634,6 +634,9 @@ func NewConfig(ctx context.Context, opts kcpserveroptions.CompletedOptions) (*Co
 		apiHandler = kcpfilters.WithImpersonationScoping(apiHandler)
 		apiHandler = genericapiserver.DefaultBuildHandlerChainFromImpersonationToAuthz(apiHandler, genericConfig)
 		apiHandler = kcpfilters.WithImpersonationGatekeeper(apiHandler)
+		// WithLocalProxy lets cluster names pass that the index does not know;
+		// with the caller authenticated, only kcp's own components may use them.
+		apiHandler = kcpfilters.WithRejectUnknownCluster(apiHandler)
 		apiHandler = genericapiserver.DefaultBuildHandlerChainFromStartToBeforeImpersonation(apiHandler, genericConfig)
 
 		// When workspace auth is enabled, it depends on the target cluster whether
