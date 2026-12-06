@@ -21,32 +21,37 @@ limitations under the License.
 package shared
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 
 	"k8s.io/klog/v2"
 
-	"github.com/kcp-dev/virtual-workspace-framework/pkg/impersonation"
+	"github.com/kcp-dev/virtual-workspace-framework/pkg/routing/forward"
 
 	"github.com/kcp-dev/kcp/pkg/logging"
 )
 
-// ServeProxy strips any client-supplied auth/impersonation headers from the
-// request and reverse-proxies it to forwardedHost using the supplied
-// (impersonating) transport. It is used by the workspace-content sub-workspace
-// handlers under both modes of operation (synthetic-group + caller identity,
-// or owner impersonation fallback).
+// ServeProxy reverse-proxies the request to forwardedHost using the supplied
+// (impersonating) transport, without any credentials or identity the client
+// supplied. It is used by the workspace-content sub-workspace handlers under
+// both modes of operation (synthetic-group + caller identity, or owner
+// impersonation fallback), which is why the identity is the transport's and
+// not the request user's.
 func ServeProxy(writer http.ResponseWriter, request *http.Request, forwardedHost *url.URL, rt http.RoundTripper) {
-	proxy := &httputil.ReverseProxy{
+	proxy, err := forward.New(forward.Options{
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.Out.Header.Del("Authorization")
-			impersonation.ScrubHeaders(pr.Out.Header)
 			pr.Out.URL.Scheme = forwardedHost.Scheme
 			pr.Out.URL.Host = forwardedHost.Host
 		},
 		Transport: rt,
+		Identity:  forward.IdentityNone,
 		ErrorLog:  logging.NewReverseProxyErrorLog(klog.FromContext(request.Context())),
+	})
+	if err != nil {
+		http.Error(writer, fmt.Sprintf("could not create proxy: %v", err), http.StatusInternalServerError)
+		return
 	}
 	proxy.ServeHTTP(writer, request)
 }

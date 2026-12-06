@@ -28,12 +28,12 @@ import (
 	genericapirequest "k8s.io/apiserver/pkg/endpoints/request"
 	genericapiserver "k8s.io/apiserver/pkg/server"
 	"k8s.io/client-go/rest"
-	transport "k8s.io/client-go/transport"
 	"k8s.io/klog/v2"
 
 	"github.com/kcp-dev/virtual-workspace-framework/framework"
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/handler"
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/rootapiserver"
+	"github.com/kcp-dev/virtual-workspace-framework/pkg/routing/forward"
 
 	bootstrappolicy "github.com/kcp-dev/kcp/pkg/authorization/bootstrap"
 	"github.com/kcp-dev/kcp/pkg/logging"
@@ -92,8 +92,7 @@ func resolveRootPath(ctx context.Context, match framework.PathMatch) (accepted b
 // LogicalClusterDump endpoint to the local shard. Anything else under the
 // VW prefix is rejected.
 type migratingHandler struct {
-	proxy *httputil.ReverseProxy
-	host  string
+	proxy http.Handler
 }
 
 func newMigratingHandler(cfg *rest.Config) (http.Handler, error) {
@@ -105,17 +104,35 @@ func newMigratingHandler(cfg *rest.Config) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	proxy := &httputil.ReverseProxy{
+	return newMigratingForwarder(target.Host, transport)
+}
+
+// newMigratingForwarder returns the handler forwarding to the shard at host.
+// The caller reaches the dump handler by impersonation, so that it sees the
+// real user (e.g. system:kcp:external-logical-cluster-admin).
+func newMigratingForwarder(host string, transport http.RoundTripper) (http.Handler, error) {
+	proxy, err := forward.New(forward.Options{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.Out.URL.Scheme = "https"
+			pr.Out.URL.Host = host
+			pr.Out.Host = host
+			if cluster := genericapirequest.ClusterFrom(pr.In.Context()); cluster != nil {
+				pr.Out.URL.Path = cluster.Name.Path().RequestPath() + pr.In.URL.Path
+				pr.Out.URL.RawPath = ""
+			}
+		},
 		Transport: transport,
+		Identity:  forward.IdentityImpersonate,
 		ErrorLog:  logging.NewReverseProxyErrorLog(klog.Background()),
-		Rewrite:   func(*httputil.ProxyRequest) {}, // request is fully rewritten before ServeHTTP forwards
+	})
+	if err != nil {
+		return nil, err
 	}
-	return &migratingHandler{proxy: proxy, host: target.Host}, nil
+	return &migratingHandler{proxy: proxy}, nil
 }
 
 func (h *migratingHandler) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	ctx := req.Context()
-	logger := klog.FromContext(ctx)
 
 	cluster := genericapirequest.ClusterFrom(ctx)
 	if cluster == nil || cluster.Name.Empty() {
@@ -128,22 +145,6 @@ func (h *migratingHandler) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	outReq := req.Clone(ctx)
-	outReq.URL.Scheme = "https"
-	outReq.URL.Host = h.host
-	outReq.URL.Path = cluster.Name.Path().RequestPath() + req.URL.Path
-	outReq.Host = h.host
-	outReq.RequestURI = ""
-
-	// Forward the caller's identity via impersonation so the dump handler
-	// sees the real user (e.g. system:kcp:external-logical-cluster-admin).
-	if userInfo, ok := genericapirequest.UserFrom(ctx); ok {
-		outReq.Header.Set(transport.ImpersonateUserHeader, userInfo.GetName())
-		for _, group := range userInfo.GetGroups() {
-			outReq.Header.Add(transport.ImpersonateGroupHeader, group)
-		}
-	}
-
-	logger.V(2).Info("migrating VW proxying dump", "cluster", cluster.Name, "url", outReq.URL.String())
-	h.proxy.ServeHTTP(w, outReq)
+	klog.FromContext(ctx).V(2).Info("migrating VW proxying dump", "cluster", cluster.Name, "path", req.URL.Path)
+	h.proxy.ServeHTTP(w, req)
 }
