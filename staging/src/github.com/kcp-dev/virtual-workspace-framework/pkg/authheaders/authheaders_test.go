@@ -162,3 +162,26 @@ func TestSetAuthHeaders_RealExtraIsEncodedAndForwarded(t *testing.T) {
 		t.Errorf("encoded extra header %q = %v, want [root:org:ws]; full headers=%v", encoded, got, h)
 	}
 }
+
+// TestClearAuthHeaders_NonCanonicalKeys locks in that identity headers are
+// removed whatever the case of their keys: http.Header.Del only finds
+// canonical keys, but a non-canonical key is still written to the backend,
+// which reads it as the canonical one.
+func TestClearAuthHeaders_NonCanonicalKeys(t *testing.T) {
+	t.Parallel()
+
+	header := http.Header{
+		"x-remote-user":         {"admin"},
+		"x-remote-group":        {"system:masters"},
+		"x-remote-uid":          {"0"},
+		"x-remote-extra-scopes": {"cluster:root"},
+		"X-REMOTE-USER":         {"admin"},
+		"X-Unrelated":           {"kept"},
+	}
+	ClearAuthHeaders(header, userHeader, groupHeader, extraPrefix)
+
+	want := http.Header{"X-Unrelated": {"kept"}}
+	if !reflect.DeepEqual(header, want) {
+		t.Errorf("headers after clearing = %v, want %v", header, want)
+	}
+}

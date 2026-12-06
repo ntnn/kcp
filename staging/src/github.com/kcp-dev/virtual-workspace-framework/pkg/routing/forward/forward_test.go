@@ -52,6 +52,8 @@ func spoofed() http.Header {
 		"Authorization":             {"Bearer caller-token"},
 		"X-Unrelated":               {"kept"},
 		"impersonate-extra-Lowered": {"cluster:root"},
+		"x-remote-extra-lowered":    {"cluster:root"},
+		"x-remote-user":             {"admin"},
 	}
 }
 
@@ -103,9 +105,10 @@ func TestNew_outboundIdentity(t *testing.T) {
 		"X-Custom-Extra-Scopes": {"cluster:root"},
 	}
 	defaultSpoofed := http.Header{
-		"X-Remote-User":         {"admin"},
-		"X-Remote-Group":        {"system:masters"},
-		"X-Remote-Extra-Scopes": {"cluster:root"},
+		"X-Remote-User":          {"admin", "admin"},
+		"X-Remote-Group":         {"system:masters"},
+		"X-Remote-Extra-Scopes":  {"cluster:root"},
+		"X-Remote-Extra-Lowered": {"cluster:root"},
 	}
 
 	cases := map[string]struct {

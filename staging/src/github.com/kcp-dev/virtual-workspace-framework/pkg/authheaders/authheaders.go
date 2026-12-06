@@ -25,6 +25,7 @@ package authheaders
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	userinfo "k8s.io/apiserver/pkg/authentication/user"
@@ -47,13 +48,19 @@ const (
 // ClearAuthHeaders deletes any inbound copies of the request-header identity
 // headers.
 func ClearAuthHeaders(header http.Header, userHeader, groupHeader, extraHeaderPrefix string) {
-	header.Del(userHeader)
-	header.Del(DefaultUIDHeader)
-	header.Del(groupHeader)
+	names := []string{
+		strings.ToLower(userHeader),
+		strings.ToLower(groupHeader),
+		strings.ToLower(DefaultUIDHeader),
+	}
 	lowerPrefix := strings.ToLower(extraHeaderPrefix)
 	for key := range header {
-		if strings.HasPrefix(strings.ToLower(key), lowerPrefix) {
-			header.Del(key)
+		lowerKey := strings.ToLower(key)
+		if slices.Contains(names, lowerKey) || strings.HasPrefix(lowerKey, lowerPrefix) {
+			// Delete by the key as it is stored: http.Header.Del canonicalises
+			// it first and misses a key of a hand-built, non-canonical map,
+			// which is still sent to the backend.
+			delete(header, key)
 		}
 	}
 }
