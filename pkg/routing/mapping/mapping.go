@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 
 	"sigs.k8s.io/yaml"
@@ -38,9 +39,13 @@ const shardsPath = "/clusters"
 // clusterWildcard is how a mapping path declares the cluster.
 const clusterWildcard = "{" + framework.ClusterWildcard + "}"
 
+// wildcardElement matches a path element that is a wildcard for one element.
+var wildcardElement = regexp.MustCompile(`^\{[A-Za-z_][A-Za-z0-9_]*\}$`)
+
 // Mapping routes the requests below a path to a backend.
 type Mapping struct {
-	// Path is the path prefix. It may declare the cluster as {cluster}.
+	// Path is the path prefix. It may declare the cluster as {cluster} and
+	// hold other wildcards for one path element, as {name}.
 	Path              string `json:"path"`
 	Backend           string `json:"backend"`
 	BackendServerCA   string `json:"backend_server_ca"`
@@ -82,8 +87,13 @@ func (mapping Mapping) validate() error {
 	if strings.Count(mapping.Path, clusterWildcard) > 1 {
 		return fmt.Errorf("the path declares %s more than once", clusterWildcard)
 	}
-	if strings.ContainsAny(strings.ReplaceAll(mapping.Path, clusterWildcard, ""), "{}") {
-		return fmt.Errorf("the only wildcard a path may declare is %s", clusterWildcard)
+	for _, element := range strings.Split(mapping.Path, "/") {
+		if !strings.ContainsAny(element, "{}") {
+			continue
+		}
+		if !wildcardElement.MatchString(element) || element == "{"+framework.TrailWildcard+"}" {
+			return fmt.Errorf("%q is not a wildcard for one path element", element)
+		}
 	}
 	if _, err := mapping.BackendURL(); err != nil {
 		return err

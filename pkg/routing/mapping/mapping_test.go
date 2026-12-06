@@ -59,9 +59,12 @@ func TestLoad(t *testing.T) {
 		"relative path":            {content: "- path: services/x\n  backend: https://x", wantErr: "the path must start with /"},
 		"below the shards mapping": {content: "- path: /clusters/root\n  backend: https://x", wantErr: "paths below /clusters/ are reserved"},
 		"cluster declared twice":   {content: "- path: /a/{cluster}/b/{cluster}\n  backend: https://x", wantErr: "more than once"},
-		"other wildcard":           {content: "- path: /a/{name}\n  backend: https://x", wantErr: "the only wildcard a path may declare is {cluster}"},
-		"trailing wildcard":        {content: "- path: /a/{trail...}\n  backend: https://x", wantErr: "the only wildcard a path may declare is {cluster}"},
-		"unbalanced brace":         {content: "- path: /a/{cluster\n  backend: https://x", wantErr: "the only wildcard a path may declare is {cluster}"},
+		"other wildcard":           {content: "- path: /a/{name}/clusters/{cluster}\n  backend: https://x", expected: []Mapping{{Path: "/a/{name}/clusters/{cluster}", Backend: "https://x"}}},
+		"trailing wildcard":        {content: "- path: /a/{rest...}\n  backend: https://x", wantErr: "is not a wildcard for one path element"},
+		"reserved wildcard":        {content: "- path: /a/{trail}\n  backend: https://x", wantErr: "is not a wildcard for one path element"},
+		"end of path wildcard":     {content: "- path: /a/{$}\n  backend: https://x", wantErr: "is not a wildcard for one path element"},
+		"wildcard in an element":   {content: "- path: /a/b{name}\n  backend: https://x", wantErr: "is not a wildcard for one path element"},
+		"unbalanced brace":         {content: "- path: /a/{cluster\n  backend: https://x", wantErr: "is not a wildcard for one path element"},
 		"bad backend":              {content: "- path: /a\n  backend: \"https://x:port\"", wantErr: "parsing backend URL"},
 	}
 
