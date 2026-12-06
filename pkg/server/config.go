@@ -21,9 +21,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
-	"net"
 	"net/http"
-	"net/http/httputil"
 	"net/url"
 	"os"
 	"sync"
@@ -588,20 +586,12 @@ func NewConfig(ctx context.Context, opts kcpserveroptions.CompletedOptions) (*Co
 
 		// Only include this when the virtual workspace server is external
 		if shardVirtualWorkspaceURL != nil && virtualWorkspaceServerProxyTransport != nil {
-			proxy := &httputil.ReverseProxy{
-				ErrorLog: logging.NewReverseProxyErrorLog(klog.FromContext(ctx)),
-				Rewrite: func(pr *httputil.ProxyRequest) {
-					pr.Out.URL.Scheme = shardVirtualWorkspaceURL.Scheme
-					pr.Out.URL.Host = shardVirtualWorkspaceURL.Host
-					// inbound X-Forwarded-For is already stripped from Out; forward only the real client IP
-					if clientIP, _, err := net.SplitHostPort(pr.In.RemoteAddr); err == nil {
-						pr.Out.Header.Set("X-Forwarded-For", clientIP)
-					}
-				},
-			}
 			// Note: this has to come after DefaultBuildHandlerChainBeforeAuthz because it needs the user info, which
 			// is only available after DefaultBuildHandlerChainBeforeAuthz.
-			apiHandler = WithVirtualWorkspacesProxy(apiHandler, shardVirtualWorkspaceURL, virtualWorkspaceServerProxyTransport, proxy)
+			apiHandler, err = WithVirtualWorkspacesProxy(apiHandler, shardVirtualWorkspaceURL, virtualWorkspaceServerProxyTransport, logging.NewReverseProxyErrorLog(klog.FromContext(ctx)))
+			if err != nil {
+				panic(err) // shouldn't happen due to flag validation
+			}
 		}
 
 		// Requests for mounted workspaces are resolved by WithLocalProxy in front of

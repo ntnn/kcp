@@ -20,7 +20,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
 	"net/url"
 	"strings"
 	"sync"
@@ -43,21 +42,16 @@ func TestWithVirtualWorkspacesProxyUsesRequestScopedImpersonationTransport(t *te
 	require.NoError(t, err)
 
 	baseTransport := &recordingRoundTripper{}
-	proxy := &httputil.ReverseProxy{
-		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.Out.URL.Scheme = targetURL.Scheme
-			pr.Out.URL.Host = targetURL.Host
-		},
-	}
 
-	handler := WithVirtualWorkspacesProxy(
+	handler, err := WithVirtualWorkspacesProxy(
 		http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			t.Fatalf("unexpected fallback to API handler for %s", req.URL.Path)
 		}),
 		targetURL,
 		baseTransport,
-		proxy,
+		nil,
 	)
+	require.NoError(t, err)
 
 	aliceEntered := make(chan struct{})
 	aliceRelease := make(chan struct{})

@@ -18,7 +18,10 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -39,9 +42,10 @@ import (
 	apiserverdiscovery "k8s.io/apiserver/pkg/endpoints/discovery"
 	"k8s.io/apiserver/pkg/endpoints/handlers/responsewriters"
 	"k8s.io/apiserver/pkg/endpoints/request"
-	clientgotransport "k8s.io/client-go/transport"
 	"k8s.io/klog/v2"
 	"k8s.io/kubernetes/pkg/controlplane/apiserver/miniaggregator"
+
+	"github.com/kcp-dev/virtual-workspace-framework/pkg/routing/forward"
 
 	_ "net/http/pprof"
 )
@@ -65,47 +69,40 @@ const (
 // not go through the front proxy) to the external virtual workspaces server. Proxying is required to avoid
 // certificate verification errors because these requests typically come from the kcp loopback client, and it is
 // impossible to use that client against any server other than kcp.
-func WithVirtualWorkspacesProxy(apiHandler http.Handler, shardVirtualWorkspaceURL *url.URL, transport http.RoundTripper, proxy *httputil.ReverseProxy) http.HandlerFunc {
-	return func(w http.ResponseWriter, req *http.Request) {
-		logger := klog.FromContext(req.Context())
+//
+// The virtual workspaces server is told who the caller is by impersonation,
+// so this must run after authentication.
+func WithVirtualWorkspacesProxy(apiHandler http.Handler, shardVirtualWorkspaceURL *url.URL, transport http.RoundTripper, errorLog *log.Logger) (http.Handler, error) {
+	if shardVirtualWorkspaceURL == nil {
+		return nil, errors.New("a virtual workspace URL is required")
+	}
 
+	proxy, err := forward.New(forward.Options{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.Out.URL.Scheme = shardVirtualWorkspaceURL.Scheme
+			pr.Out.URL.Host = shardVirtualWorkspaceURL.Host
+			// inbound X-Forwarded-For is already stripped from Out; forward only the real client IP
+			if clientIP, _, err := net.SplitHostPort(pr.In.RemoteAddr); err == nil {
+				pr.Out.Header.Set("X-Forwarded-For", clientIP)
+			}
+		},
+		Transport: transport,
+		Identity:  forward.IdentityImpersonate,
+		ErrorLog:  errorLog,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to create virtual workspaces proxy: %w", err)
+	}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if !strings.HasPrefix(req.URL.Path, "/services/") {
 			apiHandler.ServeHTTP(w, req)
 			return
 		}
 
-		if shardVirtualWorkspaceURL == nil || transport == nil {
-			// This handler func is only installed when these are both set. If this happens, it means we've regressed
-			// in the installation of this handler func, and a panic is appropriate.
-			panic("both shardVirtualWorkspaceURL and transport are required")
-		}
-
-		user, ok := request.UserFrom(req.Context())
-		if !ok {
-			responsewriters.ErrorNegotiated(
-				apierrors.NewInternalError(fmt.Errorf("no user in context")),
-				errorCodecs, schema.GroupVersion{}, w, req,
-			)
-			return
-		}
-
-		// ReverseProxy instances are shared across requests, so the transport must
-		// be request-scoped to avoid leaking impersonation headers between
-		// concurrent requests.
-		requestScopedProxy := *proxy
-		requestScopedProxy.Transport = clientgotransport.NewImpersonatingRoundTripper(
-			clientgotransport.ImpersonationConfig{
-				UserName: user.GetName(),
-				UID:      user.GetUID(),
-				Groups:   user.GetGroups(),
-				Extra:    user.GetExtra(),
-			},
-			transport,
-		)
-
-		logger.V(4).Info("proxying virtual workspace", "target", req.URL.String())
-		requestScopedProxy.ServeHTTP(w, req)
-	}
+		klog.FromContext(req.Context()).V(4).Info("proxying virtual workspace", "target", req.URL.String())
+		proxy.ServeHTTP(w, req)
+	}), nil
 }
 
 func mergeCRDsIntoCoreGroup(crdLister kcp.ClusterAwareCRDClusterLister, crdHandler, coreHandler func(res http.ResponseWriter, req *http.Request)) restful.FilterFunction {
