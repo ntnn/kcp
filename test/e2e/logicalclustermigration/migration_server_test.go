@@ -39,7 +39,7 @@ import (
 	"github.com/kcp-dev/sdk/testing/third_party/library-go/crypto"
 
 	"github.com/kcp-dev/kcp/pkg/authorization/bootstrap"
-	"github.com/kcp-dev/kcp/pkg/server/proxy/types"
+	"github.com/kcp-dev/kcp/pkg/routing/mapping"
 )
 
 // privateMigrationServer starts two private shards and a front proxy. The root
@@ -144,7 +144,7 @@ func privateMigrationServerWithRestart(t *testing.T, shardArgs map[string][]stri
 
 	// Start the proxy first: shard controllers use its endpoint for cross-shard
 	// requests. It discovers the private shards once the root becomes ready.
-	mappings, err := json.Marshal([]types.PathMapping{
+	mappings, err := json.Marshal([]mapping.Mapping{
 		{
 			Path: "/clusters/", Backend: rootURL, BackendServerCA: servingCAFile,
 			ProxyClientCert: proxyCert, ProxyClientKey: proxyKey,

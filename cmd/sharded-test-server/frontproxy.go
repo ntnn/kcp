@@ -44,7 +44,7 @@ import (
 	"github.com/kcp-dev/sdk/testing/third_party/library-go/crypto"
 
 	"github.com/kcp-dev/kcp/cmd/test-server/helpers"
-	"github.com/kcp-dev/kcp/pkg/server/proxy/types"
+	"github.com/kcp-dev/kcp/pkg/routing/mapping"
 )
 
 func startFrontProxy(
@@ -69,7 +69,7 @@ func startFrontProxy(
 
 	logger := klog.FromContext(ctx)
 
-	mappings := []types.PathMapping{
+	mappings := []mapping.Mapping{
 		{
 			Path:            "/e2e/clusters/{cluster}/",
 			Backend:         "https://localhost:2443",
