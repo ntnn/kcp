@@ -27,7 +27,6 @@ import (
 
 	"k8s.io/apiserver/pkg/endpoints/request"
 
-	"github.com/kcp-dev/logicalcluster/v3"
 	"github.com/kcp-dev/virtual-workspace-framework/framework"
 	virtualcontext "github.com/kcp-dev/virtual-workspace-framework/pkg/context"
 )
@@ -172,14 +171,6 @@ func TestPatternRouter(t *testing.T) {
 			url:      "/services/other/clusters/abc/apis/v1",
 			wantPath: "/services/other/clusters/abc/apis/v1",
 		},
-		"workspace path is not a cluster": {
-			url:      "/services/apiexport/root:org/export/clusters/root:org/apis/v1",
-			wantPath: "/services/apiexport/root:org/export/clusters/root:org/apis/v1",
-		},
-		"invalid cluster segment": {
-			url:      "/services/apiexport/root:org/export/clusters/Bad!/apis/v1",
-			wantPath: "/services/apiexport/root:org/export/clusters/Bad!/apis/v1",
-		},
 	}
 
 	for name, tc := range tests {
@@ -241,29 +232,31 @@ func TestValidatePatterns(t *testing.T) {
 	require.ErrorContains(t, validatePatterns([]NamedVirtualWorkspace{named("a", acceptAll)}), `virtual workspace "a" has no path patterns`)
 }
 
-func TestClusterFromSegment(t *testing.T) {
+func TestPatternRouterRejectsInvalidCluster(t *testing.T) {
 	t.Parallel()
 
-	tests := map[string]struct {
-		segment string
-		want    request.Cluster
-		ok      bool
-	}{
-		"wildcard": {segment: "*", want: request.Cluster{Wildcard: true}, ok: true},
-		"name":     {segment: "abc", want: request.Cluster{Name: logicalcluster.Name("abc")}, ok: true},
-		"system":   {segment: "system:admin", want: request.Cluster{Name: logicalcluster.Name("system:admin")}, ok: true},
-		"path":     {segment: "root:org"},
-		"invalid":  {segment: "Bad!"},
-		"empty":    {segment: ""},
+	vws := []NamedVirtualWorkspace{
+		named("apiexport", acceptAll, "/services/apiexport/{exportCluster}/{exportName}/clusters/{cluster}"),
 	}
 
-	for name, tc := range tests {
+	tests := map[string]string{
+		"workspace path is not a cluster": "/services/apiexport/root:org/export/clusters/root:org/apis/v1",
+		"invalid cluster segment":         "/services/apiexport/root:org/export/clusters/Bad!/apis/v1",
+		"escaped slash in cluster":        "/services/apiexport/root:org/export/clusters/root%2Forg/apis/v1",
+	}
+
+	for name, url := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			got, ok := clusterFromSegment(tc.segment)
-			require.Equal(t, tc.ok, ok)
-			require.Equal(t, tc.want, got)
+			var got claimed
+			router := newPatternRouter(vws, capture(&got))
+
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, url, http.NoBody))
+
+			require.Equal(t, http.StatusForbidden, rec.Code)
+			require.False(t, got.called, "a rejected request must not reach the delegate")
 		})
 	}
 }

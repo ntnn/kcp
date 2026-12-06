@@ -36,12 +36,12 @@ import (
 	"k8s.io/apiserver/pkg/warning"
 	componentbaseversion "k8s.io/component-base/version"
 
-	"github.com/kcp-dev/logicalcluster/v3"
 	"github.com/kcp-dev/sdk/apis/core"
 	corev1alpha1 "github.com/kcp-dev/sdk/apis/core/v1alpha1"
 	"github.com/kcp-dev/virtual-workspace-framework/framework"
 	virtualcontext "github.com/kcp-dev/virtual-workspace-framework/pkg/context"
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/hops"
+	"github.com/kcp-dev/virtual-workspace-framework/pkg/routing/target"
 )
 
 type auditClusterKeyType int
@@ -208,14 +208,17 @@ func byPattern(vws []NamedVirtualWorkspace) map[string][]NamedVirtualWorkspace {
 
 // newResolveHandler resolves the cluster wildcard, if the pattern has one,
 // and lets the first accepting virtual workspace claim the request before delegating.
+// Requests whose cluster is neither the wildcard nor a logical cluster name are rejected with 403.
 // Requests no virtual workspace accepts are delegated unclaimed.
 func newResolveHandler(vws []NamedVirtualWorkspace, delegate http.Handler) http.Handler {
+	forbidden := target.Forbidden()
+
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		ctx := req.Context()
 		if segment := req.PathValue(framework.ClusterWildcard); segment != "" {
-			cluster, ok := clusterFromSegment(segment)
+			cluster, ok := target.Parse(segment).Cluster()
 			if !ok {
-				delegate.ServeHTTP(w, req)
+				forbidden.ServeHTTP(w, req)
 				return
 			}
 			ctx = request.WithCluster(ctx, cluster)
@@ -251,21 +254,4 @@ func newResolveHandler(vws []NamedVirtualWorkspace, delegate http.Handler) http.
 
 		delegate.ServeHTTP(w, req)
 	})
-}
-
-// clusterFromSegment parses a cluster path segment,
-// either the wildcard or a logical cluster name.
-func clusterFromSegment(segment string) (request.Cluster, bool) {
-	path := logicalcluster.NewPath(segment)
-	if path == logicalcluster.Wildcard {
-		return request.Cluster{Wildcard: true}, true
-	}
-	if !path.IsValid() {
-		return request.Cluster{}, false
-	}
-	name, ok := path.Name()
-	if !ok {
-		return request.Cluster{}, false
-	}
-	return request.Cluster{Name: name}, true
 }
