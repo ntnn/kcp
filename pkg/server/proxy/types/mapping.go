@@ -16,21 +16,14 @@ limitations under the License.
 
 package types
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/kcp-dev/kcp/pkg/routing/mapping"
+)
 
 // PathMapping describes how to route traffic from a path to a backend server.
-// Each Path is registered with the DefaultServeMux with a handler that
-// delegates to the specified backend.
-type PathMapping struct {
-	Path              string `json:"path"`
-	Backend           string `json:"backend"`
-	BackendServerCA   string `json:"backend_server_ca"`
-	ProxyClientCert   string `json:"proxy_client_cert"`
-	ProxyClientKey    string `json:"proxy_client_key"`
-	UserHeader        string `json:"user_header,omitempty"`
-	GroupHeader       string `json:"group_header,omitempty"`
-	ExtraHeaderPrefix string `json:"extra_header_prefix"`
-}
+type PathMapping = mapping.Mapping
 
 // httpHandlerMapping is used to route traffic to the correct backend server.
 // Higher weight means that the mapping is more specific and should be matched first.

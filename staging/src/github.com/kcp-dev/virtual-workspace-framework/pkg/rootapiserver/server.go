@@ -21,7 +21,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -161,28 +160,12 @@ func newPatternRouter(vws []NamedVirtualWorkspace, delegate http.Handler) http.H
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if escaped := req.URL.EscapedPath(); cleanPath(escaped) != escaped {
+		if !target.IsCanonical(req) {
 			forbidden.ServeHTTP(w, req)
 			return
 		}
 		mux.ServeHTTP(w, req)
 	})
-}
-
-// cleanPath is http.ServeMux's path canonicalization: path.Clean keeping a
-// trailing slash.
-func cleanPath(p string) string {
-	if p == "" {
-		return "/"
-	}
-	if p[0] != '/' {
-		p = "/" + p
-	}
-	np := path.Clean(p)
-	if p[len(p)-1] == '/' && np != "/" {
-		np += "/"
-	}
-	return np
 }
 
 // validatePatterns rejects virtual workspaces without a path pattern,
