@@ -19,37 +19,45 @@ package virtualresources
 import (
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
+	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"k8s.io/apiserver/pkg/authentication/user"
 	genericapirequest "k8s.io/apiserver/pkg/endpoints/request"
-	"k8s.io/client-go/rest"
-	"k8s.io/klog/v2"
 
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/authheaders"
 )
 
-// forward runs a request through the proxy's rewrite and returns the headers
-// the virtual workspace would see.
-func forward(t *testing.T, req *http.Request) http.Header {
+// forwarded runs a request through the forwarder and returns the headers the
+// virtual workspace would see.
+func forwarded(t *testing.T, req *http.Request) http.Header {
 	t.Helper()
 
-	handler, err := newVirtualResourceHandler(klog.Background(), &rest.Config{Host: "https://vw.example.com"},
-		"https://vw.example.com/services/ephemeral/cluster/export", "cluster", 0)
+	var outbound http.Header
+	transport := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		outbound = req.Header.Clone()
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	})
+	handler, err := newVirtualResourceForwarder(transport, nil)
 	require.NoError(t, err)
 
-	proxy, ok := handler.(*httputil.ReverseProxy)
-	require.True(t, ok, "the handler is expected to be a reverse proxy")
+	target, err := url.Parse("https://vw.example.com/services/ephemeral/cluster/export/clusters/cluster")
+	require.NoError(t, err)
+	req = req.WithContext(withForwardTarget(req.Context(), forwardTarget{url: target}))
 
-	// The outbound request starts as a copy of the inbound one, as it does in
-	// ReverseProxy.ServeHTTP, so anything the client sent is there to be stripped.
-	outbound := req.Clone(req.Context())
-	proxy.Rewrite(&httputil.ProxyRequest{In: req, Out: outbound})
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
 
-	return outbound.Header
+	return outbound
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
 }
 
 // The virtual workspace authorizes whoever these headers name, and asking a
@@ -65,7 +73,7 @@ func TestForwardsTheCallersIdentity(t *testing.T) {
 	})
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost, "https://shard.example.com/apis/s3.dev/v1alpha1/bucketinfos", http.NoBody)
 
-	header := forward(t, req)
+	header := forwarded(t, req)
 
 	require.Equal(t, "alice", header.Get(authheaders.DefaultUserHeader))
 	require.Equal(t, []string{"team-a", "system:authenticated"}, header.Values(authheaders.DefaultGroupHeader))
@@ -86,7 +94,7 @@ func TestStripsClientSuppliedIdentity(t *testing.T) {
 	req.Header.Add(authheaders.DefaultGroupHeader, "system:masters")
 	req.Header.Set(authheaders.DefaultExtraHeaderPrefix+"smuggled", "yes")
 
-	header := forward(t, req)
+	header := forwarded(t, req)
 
 	require.Equal(t, "alice", header.Get(authheaders.DefaultUserHeader))
 	require.Empty(t, header.Values(authheaders.DefaultGroupHeader),
@@ -102,7 +110,7 @@ func TestStripsIdentityWhenThereIsNone(t *testing.T) {
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://shard.example.com/apis/s3.dev/v1alpha1/bucketinfos", http.NoBody)
 	req.Header.Set(authheaders.DefaultUserHeader, "nobody")
 
-	header := forward(t, req)
+	header := forwarded(t, req)
 
 	require.Empty(t, header.Values(authheaders.DefaultUserHeader))
 }
