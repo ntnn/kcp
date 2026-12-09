@@ -62,8 +62,10 @@ import (
 //     check of the workspace,
 //   - a pre-grant Allow is still denied by the maximal permission policy gate
 //     of a bound APIExport,
-//   - requests the pre-grant has no opinion on are still subject to the
-//     required-groups check.
+//   - requests the pre-grant has no opinion on, because they carry no
+//     lifecycle group, are still subject to the required-groups check,
+//   - requests of an initializer the permissions do not cover are denied
+//     even if RBAC would allow them.
 func TestInitializingWorkspacesPreGrant(t *testing.T) {
 	t.Parallel()
 	framework.Suite(t, framework.ParallelSuite)
@@ -79,6 +81,8 @@ func TestInitializingWorkspacesPreGrant(t *testing.T) {
 
 		nsName = "pregrant"
 		cmName = "pregrant-target"
+		// secretName is not covered by the initializer permissions.
+		secretName = "pregrant-secret"
 	)
 
 	source := kcptesting.SharedKcpServer(t)
@@ -180,22 +184,33 @@ func TestInitializingWorkspacesPreGrant(t *testing.T) {
 		}
 	}, wait.ForeverTestTimeout, 100*time.Millisecond)
 
-	t.Log("Let both users read configmaps in the workspace through RBAC, so only the required groups differ between them")
+	t.Log("Seed a secret, the initializer permissions do not cover secrets")
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		_, err := masterKubeClusterClient.Cluster(wsClusterName.Path()).CoreV1().Secrets(nsName).Create(ctx, &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: secretName},
+			Data:       map[string][]byte{"k": []byte("v")},
+		}, metav1.CreateOptions{})
+		if !errors.IsAlreadyExists(err) {
+			require.NoError(c, err)
+		}
+	}, wait.ForeverTestTimeout, 100*time.Millisecond)
+
+	t.Log("Let both users read configmaps and secrets in the workspace through RBAC, so only the required groups differ between them")
 	_, err = masterKubeClusterClient.Cluster(wsClusterName.Path()).RbacV1().ClusterRoles().Create(ctx, &rbacv1.ClusterRole{
-		ObjectMeta: metav1.ObjectMeta{Name: "pregrant-configmap-reader"},
+		ObjectMeta: metav1.ObjectMeta{Name: "pregrant-reader"},
 		Rules: []rbacv1.PolicyRule{{
 			APIGroups: []string{""},
-			Resources: []string{"configmaps"},
+			Resources: []string{"configmaps", "secrets"},
 			Verbs:     []string{"get", "list"},
 		}},
 	}, metav1.CreateOptions{})
 	require.NoError(t, err)
 	_, err = masterKubeClusterClient.Cluster(wsClusterName.Path()).RbacV1().ClusterRoleBindings().Create(ctx, &rbacv1.ClusterRoleBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "pregrant-configmap-reader"},
+		ObjectMeta: metav1.ObjectMeta{Name: "pregrant-reader"},
 		RoleRef: rbacv1.RoleRef{
 			APIGroup: "rbac.authorization.k8s.io",
 			Kind:     "ClusterRole",
-			Name:     "pregrant-configmap-reader",
+			Name:     "pregrant-reader",
 		},
 		Subjects: []rbacv1.Subject{
 			{APIGroup: "rbac.authorization.k8s.io", Kind: "User", Name: initializerUser},
@@ -208,7 +223,7 @@ func TestInitializingWorkspacesPreGrant(t *testing.T) {
 	apifixtures.CreateSheriffsSchemaAndExport(ctx, t, providerPath, masterKcpClusterClient, sheriffsGroup, "pregrant sheriffs")
 	apifixtures.BindToExport(ctx, t, providerPath, sheriffsGroup, wsClusterName.Path(), masterKcpClusterClient)
 
-	t.Logf("Let %s initialize the workspace type", initializerUser)
+	t.Logf("Let %s and %s initialize the workspace type", initializerUser, memberUser)
 	_, err = masterKubeClusterClient.Cluster(wsPath).RbacV1().ClusterRoles().Create(ctx, &rbacv1.ClusterRole{
 		ObjectMeta: metav1.ObjectMeta{Name: string(initializer) + "-initializer"},
 		Rules: []rbacv1.PolicyRule{{
@@ -226,11 +241,10 @@ func TestInitializingWorkspacesPreGrant(t *testing.T) {
 			Kind:     "ClusterRole",
 			Name:     string(initializer) + "-initializer",
 		},
-		Subjects: []rbacv1.Subject{{
-			APIGroup: "rbac.authorization.k8s.io",
-			Kind:     "User",
-			Name:     initializerUser,
-		}},
+		Subjects: []rbacv1.Subject{
+			{APIGroup: "rbac.authorization.k8s.io", Kind: "User", Name: initializerUser},
+			{APIGroup: "rbac.authorization.k8s.io", Kind: "User", Name: memberUser},
+		},
 	}, metav1.CreateOptions{})
 	require.NoError(t, err)
 
@@ -251,6 +265,9 @@ func TestInitializingWorkspacesPreGrant(t *testing.T) {
 	initializerVWKube, err := kcpkubernetesclientset.NewForConfig(vwInitializerConfig)
 	require.NoError(t, err)
 	initializerVWDynamic, err := kcpdynamic.NewForConfig(vwInitializerConfig)
+	require.NoError(t, err)
+
+	memberVWKube, err := kcpkubernetesclientset.NewForConfig(framework.StaticTokenUserConfig(memberUser, vwConfig))
 	require.NoError(t, err)
 
 	directKube := func(user string) kcpkubernetesclientset.ClusterInterface {
@@ -310,6 +327,21 @@ func TestInitializingWorkspacesPreGrant(t *testing.T) {
 		_, err := directKube(initializerUser).Cluster(wsClusterName.Path()).CoreV1().ConfigMaps(nsName).Get(ctx, cmName, metav1.GetOptions{})
 		require.Error(t, err)
 		require.True(t, errors.IsForbidden(err), "expected the required-groups gate to forbid the request, got: %v", err)
+	})
+
+	t.Run("initializer requests the permissions do not cover are denied", func(t *testing.T) {
+		t.Logf("Control: %s is a member of %q and RBAC allows reading the secret directly", memberUser, requiredGroup)
+		_, err := directKube(memberUser).Cluster(wsClusterName.Path()).CoreV1().Secrets(nsName).Get(ctx, secretName, metav1.GetOptions{})
+		require.NoError(t, err)
+
+		t.Logf("Control: the same user may read what the initializer permissions cover through the VW")
+		_, err = memberVWKube.Cluster(wsClusterName.Path()).CoreV1().ConfigMaps(nsName).Get(ctx, cmName, metav1.GetOptions{})
+		require.NoError(t, err)
+
+		t.Log("Through the VW the request is made as initializer, RBAC and the required groups would allow it, but the initializer permissions do not")
+		_, err = memberVWKube.Cluster(wsClusterName.Path()).CoreV1().Secrets(nsName).Get(ctx, secretName, metav1.GetOptions{})
+		require.Error(t, err)
+		require.True(t, errors.IsForbidden(err), "expected the pre-grant to deny the request, got: %v", err)
 	})
 
 	t.Log("Remove our initializer through the VW so the workspace can finish initializing")
