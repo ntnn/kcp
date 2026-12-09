@@ -161,8 +161,14 @@ and only while the workspace is in the matching phase and has the initializer or
 This is what allows initializer and terminator controllers to act with their own identity instead
 of impersonating the workspace owner.
 
-These permissions are evaluated in a pre-grant authorizer, meaning they skip user-configurable RBAC and webhook
-but are still gated by structurel authorization checks. See below for
+These permissions are evaluated in a pre-grant authorizer. A request they cover is allowed without consulting the
+user-configurable RBAC and webhook authorizers, and also without the required-groups check of the workspace,
+but it is still subject to the gate authorizers, e.g. the maximal permission policy of bound APIs.
+See [Authorizer Order](#authorizer-order) for the order the authorizers are evaluated in.
+
+A pre-grant authorizer only ever allows or has no opinion, it never denies. A request the permissions do not
+cover is therefore not rejected by the pre-grant, it continues through the grant authorizers (including the
+required-groups check) and the gates like a request of any other identity.
 
 These groups cannot be self-asserted by clients: the front-proxy's `--authentication-drop-groups` defaults strip
 both prefixes (`system:kcp:initializer:*` and `system:kcp:terminator:*`) from every incoming request before any
