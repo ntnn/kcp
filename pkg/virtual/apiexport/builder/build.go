@@ -49,6 +49,7 @@ import (
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/forwardingregistry"
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/hops"
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/rootapiserver"
+	"github.com/kcp-dev/virtual-workspace-framework/pkg/routing"
 
 	"github.com/kcp-dev/kcp/pkg/authorization"
 	"github.com/kcp-dev/kcp/pkg/authorization/bootstrap"
@@ -73,11 +74,6 @@ const (
 	exportClusterWildcard = "exportCluster"
 	exportNameWildcard    = "exportName"
 )
-
-// pathPattern returns the mux pattern of the virtual workspace below rootPathPrefix.
-func pathPattern(rootPathPrefix string) string {
-	return path.Join(rootPathPrefix, "{exportCluster}/{exportName}/clusters/{cluster}")
-}
 
 func BuildVirtualWorkspace(
 	rootPathPrefix string,
@@ -225,7 +221,20 @@ func BuildVirtualWorkspace(
 	}
 
 	return []rootapiserver.NamedVirtualWorkspace{
-		{Name: VirtualWorkspaceName, Patterns: []string{pathPattern(rootPathPrefix)}, VirtualWorkspace: boundOrClaimedWorkspaceContent},
+		{
+			Name:             VirtualWorkspaceName,
+			VirtualWorkspace: boundOrClaimedWorkspaceContent,
+			Routes: []routing.Route{
+				{
+					Pattern: path.Join(rootPathPrefix, "{exportCluster}/{exportName}/clusters/{cluster}"),
+					Segments: map[string]routing.Segment{
+						exportClusterWildcard:     routing.ClusterNameSegment(nil),
+						exportNameWildcard:        routing.KubernetesNameSegment(),
+						framework.ClusterWildcard: routing.ClusterSegment(routing.ClusterOptions{AllowWildcard: true}),
+					},
+				},
+			},
+		},
 	}, nil
 }
 
