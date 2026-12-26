@@ -17,9 +17,12 @@ limitations under the License.
 package routing
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -93,6 +96,15 @@ func record(got *routed) http.Handler {
 	})
 }
 
+// clusters returns the options of a Mux whose patterns may name a cluster.
+func clusters(opts ClusterOptions) MuxOptions {
+	return MuxOptions{
+		Segments: map[string]Segment{
+			"cluster": ClusterSegment(opts),
+		},
+	}
+}
+
 // serve sends a request for url through a Mux with the patterns
 // /clusters/{cluster} and /healthz and returns the answer
 // and what the handler was called with.
@@ -107,184 +119,6 @@ func serve(t *testing.T, opts MuxOptions, url string) (*httptest.ResponseRecorde
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, url, http.NoBody))
 	return rec, got
-}
-
-func TestMux_ServeHTTP_WithIndex(t *testing.T) {
-	t.Parallel()
-
-	index := testIndex(t)
-	org := index["root:org"]
-
-	cases := map[string]struct {
-		url      string
-		expected routed
-	}{
-		"logical cluster name": {
-			url: "/clusters/abc/apis/v1",
-			expected: routed{
-				called:  true,
-				path:    "/clusters/abc/apis/v1",
-				cluster: &request.Cluster{Name: "abc"},
-				shard:   org.Shard,
-				wsType:  org.Type,
-			},
-		},
-		"workspace path becomes the logical cluster": {
-			url: "/clusters/root:org/apis/v1",
-			expected: routed{
-				called:  true,
-				path:    "/clusters/root:org/apis/v1",
-				cluster: &request.Cluster{Name: "abc"},
-				shard:   org.Shard,
-				wsType:  org.Type,
-			},
-		},
-		"nothing below the cluster": {
-			url: "/clusters/root:org",
-			expected: routed{
-				called:  true,
-				path:    "/clusters/root:org",
-				cluster: &request.Cluster{Name: "abc"},
-				shard:   org.Shard,
-				wsType:  org.Type,
-			},
-		},
-		"pattern without a cluster": {
-			url: "/healthz/ping",
-			expected: routed{
-				called: true,
-				path:   "/healthz/ping",
-			},
-		},
-	}
-
-	for title, cas := range cases {
-		t.Run(title, func(t *testing.T) {
-			t.Parallel()
-
-			rec, got := serve(t, MuxOptions{Index: index}, cas.url)
-			require.Equal(t, http.StatusOK, rec.Code)
-			assert.Equal(t, cas.expected, got)
-		})
-	}
-}
-
-func TestMux_ServeHTTP_WithoutIndex(t *testing.T) {
-	t.Parallel()
-
-	cases := map[string]struct {
-		url     string
-		code    int
-		cluster *request.Cluster
-	}{
-		"logical cluster name": {
-			url:     "/clusters/abc/apis/v1",
-			code:    http.StatusOK,
-			cluster: &request.Cluster{Name: "abc"},
-		},
-		"system cluster name": {
-			url:     "/clusters/system:admin/apis/v1",
-			code:    http.StatusOK,
-			cluster: &request.Cluster{Name: "system:admin"},
-		},
-		"workspace path cannot be resolved": {
-			url:  "/clusters/root:org/apis/v1",
-			code: http.StatusForbidden,
-		},
-	}
-
-	for title, cas := range cases {
-		t.Run(title, func(t *testing.T) {
-			t.Parallel()
-
-			rec, got := serve(t, MuxOptions{}, cas.url)
-			assert.Equal(t, cas.code, rec.Code)
-			assert.Equal(t, cas.cluster, got.cluster)
-		})
-	}
-}
-
-func TestMux_ServeHTTP_AllowWildcard(t *testing.T) {
-	t.Parallel()
-
-	cases := map[string]struct {
-		opts    MuxOptions
-		code    int
-		cluster *request.Cluster
-	}{
-		"rejected by default": {
-			opts: MuxOptions{},
-			code: http.StatusForbidden,
-		},
-		"rejected by default with an index": {
-			opts: MuxOptions{Index: testIndex(t)},
-			code: http.StatusForbidden,
-		},
-		"allowed": {
-			opts:    MuxOptions{AllowWildcard: true},
-			code:    http.StatusOK,
-			cluster: &request.Cluster{Wildcard: true},
-		},
-		"allowed with an index, which is not asked": {
-			opts: MuxOptions{
-				Index:         testIndex(t),
-				AllowWildcard: true,
-			},
-			code:    http.StatusOK,
-			cluster: &request.Cluster{Wildcard: true},
-		},
-	}
-
-	for title, cas := range cases {
-		t.Run(title, func(t *testing.T) {
-			t.Parallel()
-
-			rec, got := serve(t, cas.opts, "/clusters/*/apis/v1")
-			assert.Equal(t, cas.code, rec.Code)
-			assert.Equal(t, cas.cluster, got.cluster)
-		})
-	}
-}
-
-func TestMux_ServeHTTP_AllowMounts(t *testing.T) {
-	t.Parallel()
-
-	index := testIndex(t)
-
-	cases := map[string]struct {
-		allow    bool
-		code     int
-		expected routed
-	}{
-		"rejected by default": {
-			allow: false,
-			code:  http.StatusForbidden,
-		},
-		"allowed: the handler gets a mount and no cluster": {
-			allow: true,
-			code:  http.StatusOK,
-			expected: routed{
-				called: true,
-				path:   "/clusters/root:org:mounted/apis/v1",
-				shard:  "one",
-				mount:  index["root:org:mounted"].Mount,
-			},
-		},
-	}
-
-	for title, cas := range cases {
-		t.Run(title, func(t *testing.T) {
-			t.Parallel()
-
-			opts := MuxOptions{
-				Index:       index,
-				AllowMounts: cas.allow,
-			}
-			rec, got := serve(t, opts, "/clusters/root:org:mounted/apis/v1")
-			assert.Equal(t, cas.code, rec.Code)
-			assert.Equal(t, cas.expected, got)
-		})
-	}
 }
 
 func TestMux_ServeHTTP_StripPrefix(t *testing.T) {
@@ -310,9 +144,9 @@ func TestMux_ServeHTTP_StripPrefix(t *testing.T) {
 			url:  "/clusters/abc/clusters/def/apis",
 			path: "/clusters/def/apis",
 		},
-		"pattern without a cluster": {
+		"a pattern without a path wildcard keeps its path": {
 			url:  "/healthz/ping",
-			path: "/ping",
+			path: "/healthz/ping",
 		},
 	}
 
@@ -320,7 +154,9 @@ func TestMux_ServeHTTP_StripPrefix(t *testing.T) {
 		t.Run(title, func(t *testing.T) {
 			t.Parallel()
 
-			rec, got := serve(t, MuxOptions{StripPrefix: true}, cas.url)
+			opts := clusters(ClusterOptions{})
+			opts.StripPrefix = true
+			rec, got := serve(t, opts, cas.url)
 			require.Equal(t, http.StatusOK, rec.Code)
 			assert.Equal(t, cas.path, got.path)
 		})
@@ -332,7 +168,7 @@ func TestMux_ServeHTTP_StripPrefix(t *testing.T) {
 func TestMux_ServeHTTP_Rejects(t *testing.T) {
 	t.Parallel()
 
-	opts := MuxOptions{Index: testIndex(t)}
+	opts := clusters(ClusterOptions{Index: testIndex(t)})
 
 	reference, _ := serve(t, opts, "/clusters/unknown/apis/v1")
 	require.Equal(t, http.StatusForbidden, reference.Code)
@@ -343,7 +179,7 @@ func TestMux_ServeHTTP_Rejects(t *testing.T) {
 		"parent of a known cluster":         "/clusters/abc:../apis/v1",
 		"parent of a known workspace":       "/clusters/root:org:../apis/v1",
 		"invalid characters":                "/clusters/Bad!/apis/v1",
-		"wildcard":                          "/clusters/*/apis/v1",
+		"cluster wildcard":                  "/clusters/*/apis/v1",
 		"mounted workspace":                 "/clusters/root:org:mounted/apis/v1",
 		"index hands out a path as cluster": "/clusters/root:broken/apis/v1",
 
@@ -435,6 +271,101 @@ func TestMux_Handle(t *testing.T) {
 			mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, cas.url, http.NoBody))
 
 			assert.Equal(t, cas.served, got.called)
+		})
+	}
+}
+
+// The value of every path wildcard must go through its segment before the handler sees it.
+func TestMux_ServeHTTP_Segments(t *testing.T) {
+	t.Parallel()
+
+	type seenKey string
+
+	// upper accepts an upper-case value and hands it to the handler under name.
+	upper := func(name string) Segment {
+		return func(ctx context.Context, value string) (context.Context, error) {
+			if value != strings.ToUpper(value) {
+				return nil, errors.New("not upper case")
+			}
+			return context.WithValue(ctx, seenKey(name), value), nil
+		}
+	}
+
+	cases := map[string]struct {
+		url  string
+		code int
+		// first and second are what the segments handed to the handler.
+		first  string
+		second string
+	}{
+		"both segments accept": {
+			url:    "/first/A/second/B/apis",
+			code:   http.StatusOK,
+			first:  "A",
+			second: "B",
+		},
+		"first segment rejects": {
+			url:  "/first/a/second/B/apis",
+			code: http.StatusForbidden,
+		},
+		"second segment rejects": {
+			url:  "/first/A/second/b/apis",
+			code: http.StatusForbidden,
+		},
+	}
+
+	for title, cas := range cases {
+		t.Run(title, func(t *testing.T) {
+			t.Parallel()
+
+			called := false
+			var first, second any
+			mux := NewMux(MuxOptions{
+				Segments: map[string]Segment{
+					"first":  upper("first"),
+					"second": upper("second"),
+				},
+			})
+			mux.Handle("/first/{first}/second/{second}", http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+				called = true
+				first = req.Context().Value(seenKey("first"))
+				second = req.Context().Value(seenKey("second"))
+			}))
+
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, cas.url, http.NoBody))
+
+			require.Equal(t, cas.code, rec.Code)
+			if cas.code != http.StatusOK {
+				assert.False(t, called, "a rejected request must not reach the handler")
+				return
+			}
+			assert.Equal(t, cas.first, first)
+			assert.Equal(t, cas.second, second)
+		})
+	}
+}
+
+// A handler must not get the value of a path wildcard nothing validated.
+func TestMux_Handle_PanicsOnPathWildcardWithoutSegment(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]string{
+		"only path wildcard":         "/services/{name}",
+		"next to a declared one":     "/services/{name}/clusters/{cluster}",
+		"path wildcard for the rest": "/services/{rest...}",
+		"end of the path":            "/services/{$}",
+		"the mux's own for the rest": "/services/{trail}",
+	}
+
+	for title, pattern := range cases {
+		t.Run(title, func(t *testing.T) {
+			t.Parallel()
+
+			mux := NewMux(clusters(ClusterOptions{}))
+			require.Panics(t, func() {
+				mux.Handle(pattern, http.NotFoundHandler())
+			})
 		})
 	}
 }

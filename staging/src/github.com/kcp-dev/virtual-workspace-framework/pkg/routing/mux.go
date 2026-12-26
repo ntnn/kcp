@@ -18,45 +18,40 @@ package routing
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 
-	"k8s.io/apiserver/pkg/endpoints/request"
 	"k8s.io/klog/v2"
 
-	"github.com/kcp-dev/logicalcluster/v3"
 	"github.com/kcp-dev/virtual-workspace-framework/framework"
 )
 
+// Segment validates the value of a path wildcard, e.g. of `{cluster}` in a pattern.
+// Returns the context for the handler, to which it may add
+// what the value stands for, or an error to reject the request.
+type Segment func(ctx context.Context, value string) (context.Context, error)
+
 // MuxOptions configures a Mux.
 type MuxOptions struct {
-	// Index resolves workspace paths to logical clusters.
-	// Without it only logical cluster names are accepted.
-	Index Index
-
-	// AllowWildcard admits requests with a wildcard.
-	AllowWildcard bool
-
-	// AllowMounts admits requests for a mounted workspace.
-	// The handler then gets a mount, see MountFrom, and no cluster.
-	AllowMounts bool
+	// Segments are the path wildcards a pattern may use, by name, e.g.
+	// [ClusterSegment] for clusters.
+	Segments map[string]Segment
 
 	// StripPrefix hands the handler the path below the pattern.
+	// A pattern without a path wildcard is a fixed endpoint and keeps its path.
 	StripPrefix bool
 }
 
 // Mux routes requests to the handlers of declared patterns.
 //
-// For a pattern with `{cluster}` it parses the cluster from the path,
-// normalizes and resolves it, so the handler only works with
-// the logical cluster in the request context.
+// The value of every path wildcard of a pattern is validated by its [Segment],
+// so a handler only sees values its Mux was told to expect.
 //
-// A request that matches no pattern or fails any of these steps
-// gets the answer of Forbidden.
+// A request that matches no pattern or fails a Segment gets the answer of Forbidden.
 type Mux struct {
 	opts      MuxOptions
 	mux       *http.ServeMux
@@ -72,13 +67,14 @@ func NewMux(opts MuxOptions) *Mux {
 	}
 }
 
+// pathWildcard matches the path wildcards of a pattern.
+var pathWildcard = regexp.MustCompile(`\{([^{}]*)\}`)
+
 // Handle registers handler for pattern and every path below it.
 //
-// pattern is a http.ServeMux pattern without method, host,
-// multi-element wildcard or {$}.
-// A pattern without {cluster} is served without a cluster.
+// pattern is a [http.ServeMux] pattern without method, host, multi-element path wildcard or {$}.
 //
-// Panics on a pattern without a leading slash.
+// Panics on a pattern without a leading slash and on a path wildcard that has no [Segment].
 // Panics on a malformed or conflicting pattern, as http.ServeMux does.
 func (mux *Mux) Handle(pattern string, handler http.Handler) {
 	// http.ServeMux would take the first element as a host and never match.
@@ -86,7 +82,18 @@ func (mux *Mux) Handle(pattern string, handler http.Handler) {
 		panic(fmt.Sprintf("routing: pattern %q must start with a slash", pattern))
 	}
 
-	handler = mux.route(handler, strings.Contains(pattern, "{"+framework.ClusterWildcard+"}"))
+	// check that each path wildcard has a segment.
+	matches := pathWildcard.FindAllStringSubmatch(pattern, -1)
+	names := make([]string, 0, len(matches))
+	for _, match := range matches {
+		name := match[1]
+		if _, ok := mux.opts.Segments[name]; !ok {
+			panic(fmt.Sprintf("routing: pattern %q has the path wildcard %q, which has no segment", pattern, name))
+		}
+		names = append(names, name)
+	}
+
+	handler = mux.route(handler, names)
 	pattern = strings.TrimRight(pattern, "/")
 
 	// "/" is covered by the pattern below it.
@@ -109,22 +116,22 @@ func (mux *Mux) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	mux.mux.ServeHTTP(w, req)
 }
 
-// route returns handler behind the steps every matched request goes through.
-func (mux *Mux) route(handler http.Handler, hasCluster bool) http.Handler {
+// route returns handler behind the segments of the path wildcards with these names.
+func (mux *Mux) route(handler http.Handler, names []string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		ctx := req.Context()
-		if hasCluster {
+		for _, name := range names {
 			var err error
-			ctx, err = mux.resolve(ctx, req.PathValue(framework.ClusterWildcard))
+			ctx, err = mux.opts.Segments[name](ctx, req.PathValue(name)) //nolint:fatcontext // one per path wildcard of the pattern
 			if err != nil {
-				klog.FromContext(req.Context()).V(4).Info("rejecting request", "reason", err.Error())
+				klog.FromContext(req.Context()).V(4).Info("rejecting request", "segment", name, "reason", err.Error())
 				mux.forbidden.ServeHTTP(w, req)
 				return
 			}
 		}
 
 		req = req.WithContext(ctx)
-		if mux.opts.StripPrefix {
+		if mux.opts.StripPrefix && len(names) > 0 {
 			stripped := *req.URL
 			stripped.Path = "/" + req.PathValue(framework.TrailWildcard)
 			stripped.RawPath = ""
@@ -133,50 +140,6 @@ func (mux *Mux) route(handler http.Handler, hasCluster bool) http.Handler {
 
 		handler.ServeHTTP(w, req)
 	})
-}
-
-// resolve parses, normalizes and resolves the cluster segment
-// and returns ctx with the result.
-func (mux *Mux) resolve(ctx context.Context, segment string) (context.Context, error) {
-	path, ok := Parse(segment)
-	if !ok {
-		return nil, fmt.Errorf("cluster %q is malformed", segment)
-	}
-
-	if path == logicalcluster.Wildcard {
-		if !mux.opts.AllowWildcard {
-			return nil, errors.New("the wildcard cluster is not allowed")
-		}
-		return request.WithCluster(ctx, request.Cluster{Wildcard: true}), nil
-	}
-
-	if mux.opts.Index == nil {
-		cluster, ok := Cluster(path)
-		if !ok {
-			return nil, fmt.Errorf("workspace path %q cannot be resolved without an index", path)
-		}
-		return request.WithCluster(ctx, cluster), nil
-	}
-
-	result, ok := mux.opts.Index.Lookup(path)
-	if !ok {
-		return nil, fmt.Errorf("cluster %q is not in the index", path)
-	}
-	if result.Mount != nil {
-		if !mux.opts.AllowMounts {
-			return nil, fmt.Errorf("%q is a mounted workspace, for which resolving is disabled", path)
-		}
-		result.Cluster = ""
-		return withResult(ctx, result), nil
-	}
-
-	// An index must not hand out a path as a logical cluster.
-	cluster, ok := Cluster(result.Cluster.Path())
-	if !ok || cluster.Wildcard {
-		return nil, fmt.Errorf("the index resolved %q to %q, which is not a logical cluster name", path, result.Cluster)
-	}
-
-	return request.WithCluster(withResult(ctx, result), cluster), nil
 }
 
 // hasPlainElements checks that a URLs elements match between the
