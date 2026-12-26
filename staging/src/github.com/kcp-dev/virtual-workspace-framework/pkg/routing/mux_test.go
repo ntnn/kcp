@@ -149,15 +149,6 @@ func TestMux_ServeHTTP_WithIndex(t *testing.T) {
 				wsType:  org.Type,
 			},
 		},
-		"mounted workspace has a mount and no cluster": {
-			url: "/clusters/root:org:mounted/apis/v1",
-			expected: routed{
-				called: true,
-				path:   "/clusters/root:org:mounted/apis/v1",
-				shard:  "one",
-				mount:  index["root:org:mounted"].Mount,
-			},
-		},
 		"pattern without a cluster": {
 			url: "/healthz/ping",
 			expected: routed{
@@ -255,6 +246,47 @@ func TestMux_ServeHTTP_AllowWildcard(t *testing.T) {
 	}
 }
 
+func TestMux_ServeHTTP_AllowMounts(t *testing.T) {
+	t.Parallel()
+
+	index := testIndex(t)
+
+	cases := map[string]struct {
+		allow    bool
+		code     int
+		expected routed
+	}{
+		"rejected by default": {
+			allow: false,
+			code:  http.StatusForbidden,
+		},
+		"allowed: the handler gets a mount and no cluster": {
+			allow: true,
+			code:  http.StatusOK,
+			expected: routed{
+				called: true,
+				path:   "/clusters/root:org:mounted/apis/v1",
+				shard:  "one",
+				mount:  index["root:org:mounted"].Mount,
+			},
+		},
+	}
+
+	for title, cas := range cases {
+		t.Run(title, func(t *testing.T) {
+			t.Parallel()
+
+			opts := MuxOptions{
+				Index:       index,
+				AllowMounts: cas.allow,
+			}
+			rec, got := serve(t, opts, "/clusters/root:org:mounted/apis/v1")
+			assert.Equal(t, cas.code, rec.Code)
+			assert.Equal(t, cas.expected, got)
+		})
+	}
+}
+
 func TestMux_ServeHTTP_StripPrefix(t *testing.T) {
 	t.Parallel()
 
@@ -312,6 +344,7 @@ func TestMux_ServeHTTP_Rejects(t *testing.T) {
 		"parent of a known workspace":       "/clusters/root:org:../apis/v1",
 		"invalid characters":                "/clusters/Bad!/apis/v1",
 		"wildcard":                          "/clusters/*/apis/v1",
+		"mounted workspace":                 "/clusters/root:org:mounted/apis/v1",
 		"index hands out a path as cluster": "/clusters/root:broken/apis/v1",
 
 		"no pattern matches":          "/apis/v1",

@@ -41,6 +41,10 @@ type MuxOptions struct {
 	// AllowWildcard admits requests with a wildcard.
 	AllowWildcard bool
 
+	// AllowMounts admits requests for a mounted workspace.
+	// The handler then gets a mount, see MountFrom, and no cluster.
+	AllowMounts bool
+
 	// StripPrefix hands the handler the path below the pattern.
 	StripPrefix bool
 }
@@ -159,6 +163,9 @@ func (mux *Mux) resolve(ctx context.Context, segment string) (context.Context, e
 		return nil, fmt.Errorf("cluster %q is not in the index", path)
 	}
 	if result.Mount != nil {
+		if !mux.opts.AllowMounts {
+			return nil, fmt.Errorf("%q is a mounted workspace, for which resolving is disabled", path)
+		}
 		result.Cluster = ""
 		return withResult(ctx, result), nil
 	}
