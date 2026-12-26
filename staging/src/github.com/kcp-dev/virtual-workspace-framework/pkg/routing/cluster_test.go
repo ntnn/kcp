@@ -72,7 +72,7 @@ func TestClusterSegment_WithIndex(t *testing.T) {
 		t.Run(title, func(t *testing.T) {
 			t.Parallel()
 
-			rec, got := serve(t, clusters(ClusterOptions{Index: index}), cas.url)
+			rec, got := serve(t, MuxOptions{}, ClusterOptions{Index: index}, cas.url)
 			require.Equal(t, http.StatusOK, rec.Code)
 			assert.Equal(t, cas.expected, got)
 		})
@@ -107,7 +107,7 @@ func TestClusterSegment_WithoutIndex(t *testing.T) {
 		t.Run(title, func(t *testing.T) {
 			t.Parallel()
 
-			rec, got := serve(t, clusters(ClusterOptions{}), cas.url)
+			rec, got := serve(t, MuxOptions{}, ClusterOptions{}, cas.url)
 			assert.Equal(t, cas.code, rec.Code)
 			assert.Equal(t, cas.cluster, got.cluster)
 		})
@@ -149,7 +149,7 @@ func TestClusterSegment_AllowWildcard(t *testing.T) {
 		t.Run(title, func(t *testing.T) {
 			t.Parallel()
 
-			rec, got := serve(t, clusters(cas.opts), "/clusters/*/apis/v1")
+			rec, got := serve(t, MuxOptions{}, cas.opts, "/clusters/*/apis/v1")
 			assert.Equal(t, cas.code, rec.Code)
 			assert.Equal(t, cas.cluster, got.cluster)
 		})
@@ -190,7 +190,7 @@ func TestClusterSegment_AllowMounts(t *testing.T) {
 				Index:       index,
 				AllowMounts: cas.allow,
 			}
-			rec, got := serve(t, clusters(opts), "/clusters/root:org:mounted/apis/v1")
+			rec, got := serve(t, MuxOptions{}, opts, "/clusters/root:org:mounted/apis/v1")
 			assert.Equal(t, cas.code, rec.Code)
 			assert.Equal(t, cas.expected, got)
 		})

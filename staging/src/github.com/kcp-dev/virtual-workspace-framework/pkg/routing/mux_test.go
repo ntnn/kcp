@@ -96,25 +96,16 @@ func record(got *routed) http.Handler {
 	})
 }
 
-// clusters returns the options of a Mux whose patterns may name a cluster.
-func clusters(opts ClusterOptions) MuxOptions {
-	return MuxOptions{
-		Segments: map[string]Segment{
-			"cluster": ClusterSegment(opts),
-		},
-	}
-}
-
 // serve sends a request for url through a Mux with the patterns
-// /clusters/{cluster} and /healthz and returns the answer
-// and what the handler was called with.
-func serve(t *testing.T, opts MuxOptions, url string) (*httptest.ResponseRecorder, routed) {
+// /clusters/{cluster}, whose cluster segment has the options cluster,
+// and /healthz, and returns the answer and what the handler was called with.
+func serve(t *testing.T, opts MuxOptions, cluster ClusterOptions, url string) (*httptest.ResponseRecorder, routed) {
 	t.Helper()
 
 	var got routed
 	mux := NewMux(opts)
-	mux.Handle("/clusters/{cluster}", record(&got))
-	mux.Handle("/healthz", record(&got))
+	mux.Handle("/clusters/{cluster}", map[string]Segment{"cluster": ClusterSegment(cluster)}, record(&got))
+	mux.Handle("/healthz", nil, record(&got))
 
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, url, http.NoBody))
@@ -154,9 +145,7 @@ func TestMux_ServeHTTP_StripPrefix(t *testing.T) {
 		t.Run(title, func(t *testing.T) {
 			t.Parallel()
 
-			opts := clusters(ClusterOptions{})
-			opts.StripPrefix = true
-			rec, got := serve(t, opts, cas.url)
+			rec, got := serve(t, MuxOptions{StripPrefix: true}, ClusterOptions{}, cas.url)
 			require.Equal(t, http.StatusOK, rec.Code)
 			assert.Equal(t, cas.path, got.path)
 		})
@@ -168,9 +157,9 @@ func TestMux_ServeHTTP_StripPrefix(t *testing.T) {
 func TestMux_ServeHTTP_Rejects(t *testing.T) {
 	t.Parallel()
 
-	opts := clusters(ClusterOptions{Index: testIndex(t)})
+	cluster := ClusterOptions{Index: testIndex(t)}
 
-	reference, _ := serve(t, opts, "/clusters/unknown/apis/v1")
+	reference, _ := serve(t, MuxOptions{}, cluster, "/clusters/unknown/apis/v1")
 	require.Equal(t, http.StatusForbidden, reference.Code)
 
 	cases := map[string]string{
@@ -204,7 +193,7 @@ func TestMux_ServeHTTP_Rejects(t *testing.T) {
 		t.Run(title, func(t *testing.T) {
 			t.Parallel()
 
-			rec, got := serve(t, opts, url)
+			rec, got := serve(t, MuxOptions{}, cluster, url)
 			require.Equal(t, http.StatusForbidden, rec.Code)
 			assert.False(t, got.called, "a rejected request must not reach a handler")
 			assert.Equal(t, reference.Body.String(), rec.Body.String(), "every rejection must give the same answer")
@@ -265,7 +254,7 @@ func TestMux_Handle(t *testing.T) {
 
 			var got routed
 			mux := NewMux(MuxOptions{})
-			mux.Handle(cas.pattern, record(&got))
+			mux.Handle(cas.pattern, nil, record(&got))
 
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, cas.url, http.NoBody))
@@ -320,13 +309,12 @@ func TestMux_ServeHTTP_Segments(t *testing.T) {
 
 			called := false
 			var first, second any
-			mux := NewMux(MuxOptions{
-				Segments: map[string]Segment{
-					"first":  upper("first"),
-					"second": upper("second"),
-				},
-			})
-			mux.Handle("/first/{first}/second/{second}", http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+			segments := map[string]Segment{
+				"first":  upper("first"),
+				"second": upper("second"),
+			}
+			mux := NewMux(MuxOptions{})
+			mux.Handle("/first/{first}/second/{second}", segments, http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
 				called = true
 				first = req.Context().Value(seenKey("first"))
 				second = req.Context().Value(seenKey("second"))
@@ -346,25 +334,54 @@ func TestMux_ServeHTTP_Segments(t *testing.T) {
 	}
 }
 
-// A handler must not get the value of a path wildcard nothing validated.
-func TestMux_Handle_PanicsOnPathWildcardWithoutSegment(t *testing.T) {
+// A handler must not get the value of a path wildcard nothing validated,
+// and a segment that validates nothing is a mistake in the route.
+func TestMux_Handle_PanicsOnMismatchedSegments(t *testing.T) {
 	t.Parallel()
 
-	cases := map[string]string{
-		"only path wildcard":         "/services/{name}",
-		"next to a declared one":     "/services/{name}/clusters/{cluster}",
-		"path wildcard for the rest": "/services/{rest...}",
-		"end of the path":            "/services/{$}",
-		"the mux's own for the rest": "/services/{trail}",
+	cases := map[string]struct {
+		pattern string
+		// segments are the names of the path wildcards a segment is passed for.
+		segments []string
+	}{
+		"path wildcard without a segment": {
+			pattern: "/services/{name}",
+		},
+		"path wildcard without a segment next to one with": {
+			pattern:  "/services/{name}/clusters/{cluster}",
+			segments: []string{"cluster"},
+		},
+		"path wildcard for the rest": {
+			pattern: "/services/{rest...}",
+		},
+		"end of the path": {
+			pattern: "/services/{$}",
+		},
+		"the mux's own path wildcard for the rest": {
+			pattern: "/services/{trail}",
+		},
+		"segment without a path wildcard": {
+			pattern:  "/services/admin",
+			segments: []string{"cluster"},
+		},
+		"segment for a path wildcard of another name": {
+			pattern:  "/clusters/{cluster}",
+			segments: []string{"cluster", "clusters"},
+		},
 	}
 
-	for title, pattern := range cases {
+	for title, cas := range cases {
 		t.Run(title, func(t *testing.T) {
 			t.Parallel()
 
-			mux := NewMux(clusters(ClusterOptions{}))
+			segments := map[string]Segment{}
+			for _, name := range cas.segments {
+				segments[name] = ClusterSegment(ClusterOptions{})
+			}
+
+			mux := NewMux(MuxOptions{})
 			require.Panics(t, func() {
-				mux.Handle(pattern, http.NotFoundHandler())
+				mux.Handle(cas.pattern, segments, http.NotFoundHandler())
 			})
 		})
 	}
@@ -387,7 +404,7 @@ func TestMux_Handle_PanicsWithoutLeadingSlash(t *testing.T) {
 
 			mux := NewMux(MuxOptions{})
 			require.Panics(t, func() {
-				mux.Handle(pattern, http.NotFoundHandler())
+				mux.Handle(pattern, nil, http.NotFoundHandler())
 			})
 		})
 	}

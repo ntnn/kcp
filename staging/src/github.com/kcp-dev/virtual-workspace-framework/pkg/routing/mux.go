@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"k8s.io/klog/v2"
@@ -37,10 +38,6 @@ type Segment func(ctx context.Context, value string) (context.Context, error)
 
 // MuxOptions configures a Mux.
 type MuxOptions struct {
-	// Segments are the path wildcards a pattern may use, by name, e.g.
-	// [ClusterSegment] for clusters.
-	Segments map[string]Segment
-
 	// StripPrefix hands the handler the path below the pattern.
 	// A pattern without a path wildcard is a fixed endpoint and keeps its path.
 	StripPrefix bool
@@ -49,7 +46,7 @@ type MuxOptions struct {
 // Mux routes requests to the handlers of declared patterns.
 //
 // The value of every path wildcard of a pattern is validated by its [Segment],
-// so a handler only sees values its Mux was told to expect.
+// so a handler only sees values its route was told to expect.
 //
 // A request that matches no pattern or fails a Segment gets the answer of Forbidden.
 type Mux struct {
@@ -73,10 +70,12 @@ var pathWildcard = regexp.MustCompile(`\{([^{}]*)\}`)
 // Handle registers handler for pattern and every path below it.
 //
 // pattern is a [http.ServeMux] pattern without method, host, multi-element path wildcard or {$}.
+// segments validate the path wildcards of pattern, by name, e.g. [ClusterSegment] for clusters.
 //
-// Panics on a pattern without a leading slash and on a path wildcard that has no [Segment].
+// Panics on a pattern without a leading slash, on a path wildcard that has no [Segment]
+// and on a Segment the pattern has no path wildcard for.
 // Panics on a malformed or conflicting pattern, as http.ServeMux does.
-func (mux *Mux) Handle(pattern string, handler http.Handler) {
+func (mux *Mux) Handle(pattern string, segments map[string]Segment, handler http.Handler) {
 	// http.ServeMux would take the first element as a host and never match.
 	if !strings.HasPrefix(pattern, "/") {
 		panic(fmt.Sprintf("routing: pattern %q must start with a slash", pattern))
@@ -87,13 +86,20 @@ func (mux *Mux) Handle(pattern string, handler http.Handler) {
 	names := make([]string, 0, len(matches))
 	for _, match := range matches {
 		name := match[1]
-		if _, ok := mux.opts.Segments[name]; !ok {
+		if _, ok := segments[name]; !ok {
 			panic(fmt.Sprintf("routing: pattern %q has the path wildcard %q, which has no segment", pattern, name))
 		}
 		names = append(names, name)
 	}
 
-	handler = mux.route(handler, names)
+	// check that each segment has a path wildcard.
+	for name := range segments {
+		if !slices.Contains(names, name) {
+			panic(fmt.Sprintf("routing: pattern %q has no path wildcard %q, which has a segment", pattern, name))
+		}
+	}
+
+	handler = mux.route(handler, names, segments)
 	pattern = strings.TrimRight(pattern, "/")
 
 	// "/" is covered by the pattern below it.
@@ -117,12 +123,12 @@ func (mux *Mux) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 }
 
 // route returns handler behind the segments of the path wildcards with these names.
-func (mux *Mux) route(handler http.Handler, names []string) http.Handler {
+func (mux *Mux) route(handler http.Handler, names []string, segments map[string]Segment) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		ctx := req.Context()
 		for _, name := range names {
 			var err error
-			ctx, err = mux.opts.Segments[name](ctx, req.PathValue(name)) //nolint:fatcontext // one per path wildcard of the pattern
+			ctx, err = segments[name](ctx, req.PathValue(name)) //nolint:fatcontext // one per path wildcard of the pattern
 			if err != nil {
 				klog.FromContext(req.Context()).V(4).Info("rejecting request", "segment", name, "reason", err.Error())
 				mux.forbidden.ServeHTTP(w, req)
