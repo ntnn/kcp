@@ -81,6 +81,12 @@ func (o *Options) validateAllowedHeaders() error {
 	// and set on the request headers and allow that user to impersonate
 	// another one.
 	disHeaders := slices.Clone(disallowedHeaders)
+	// On top of X-Remote-, which is disallowed regardless of what the backend reads.
+	disHeaders = append(disHeaders,
+		o.UserHeader,
+		o.GroupHeader,
+		o.ExtraHeaderPrefix,
+	)
 	if o.Identity != IdentityRequestHeader {
 		disHeaders = append(disHeaders,
 			impersonationPrefix,

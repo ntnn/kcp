@@ -23,6 +23,8 @@ import (
 
 	authenticationv1 "k8s.io/api/authentication/v1"
 	"k8s.io/apiserver/pkg/authentication/user"
+
+	"github.com/kcp-dev/virtual-workspace-framework/pkg/hops"
 )
 
 // Identity is how a backend learns who the caller is.
@@ -58,14 +60,37 @@ const (
 	impersonationPrefix = "Impersonate-"
 )
 
-func setRequestHeaders(header http.Header, u user.Info) {
-	header.Set(userHeader, u.GetName())
+// validateRequestHeaders defaults and canonicalizes the request header names
+// and returns an error for one the forwarder sets for another purpose.
+func (o *Options) validateRequestHeaders() error {
+	if o.UserHeader == "" {
+		o.UserHeader = userHeader
+	}
+	if o.GroupHeader == "" {
+		o.GroupHeader = groupHeader
+	}
+	if o.ExtraHeaderPrefix == "" {
+		o.ExtraHeaderPrefix = extraHeaderPrefix
+	}
+
+	for _, name := range []*string{&o.UserHeader, &o.GroupHeader, &o.ExtraHeaderPrefix} {
+		*name = http.CanonicalHeaderKey(*name)
+		// ensure this doesn't clash with other disallowed headers
+		if anyPrefix([]string{impersonationPrefix}, *name) || prefixesAny(*name, []string{hops.Header}) {
+			return fmt.Errorf("request header %q is not allowed", *name)
+		}
+	}
+	return nil
+}
+
+func (o *Options) setRequestHeaders(header http.Header, u user.Info) {
+	header.Set(o.UserHeader, u.GetName())
 	for _, group := range u.GetGroups() {
-		header.Add(groupHeader, group)
+		header.Add(o.GroupHeader, group)
 	}
 	for key, values := range u.GetExtra() {
 		for _, value := range values {
-			header.Add(extraHeaderPrefix+headerKeyEscape(key), value)
+			header.Add(o.ExtraHeaderPrefix+headerKeyEscape(key), value)
 		}
 	}
 }

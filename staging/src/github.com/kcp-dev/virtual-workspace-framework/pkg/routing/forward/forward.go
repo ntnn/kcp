@@ -47,6 +47,13 @@ type Options struct {
 	// Identity is how the backend learns who the caller is.
 	Identity Identity
 
+	// UserHeader, GroupHeader and ExtraHeaderPrefix name the headers IdentityRequestHeader sets,
+	// for a backend that does not read X-Remote-User, X-Remote-Group and X-Remote-Extra-.
+	// Headers starting with X-Remote- are never forwarded, regardless of what is set here.
+	UserHeader        string
+	GroupHeader       string
+	ExtraHeaderPrefix string
+
 	// AllowedHeaders names the request headers that are forwarded.
 	// Every other request header is dropped. See DefaultAllowedHeaders.
 	AllowedHeaders []string
@@ -68,6 +75,9 @@ func (o *Options) validate() error {
 		return errors.New("a transport is required")
 	}
 	if err := o.Identity.validate(); err != nil {
+		return err
+	}
+	if err := o.validateRequestHeaders(); err != nil {
 		return err
 	}
 	return o.validateAllowedHeaders()
@@ -166,7 +176,7 @@ func (fwd *forwarder) rewrite(pr *httputil.ProxyRequest, target *url.URL, inboun
 
 	switch fwd.opts.Identity {
 	case IdentityRequestHeader:
-		setRequestHeaders(header, user)
+		fwd.opts.setRequestHeaders(header, user)
 	case IdentityImpersonate:
 		setImpersonationHeaders(header, user)
 	default:

@@ -136,6 +136,9 @@ func spoofed() http.Header {
 		"X-Remote-Group":                {"system:masters"},
 		"X-Remote-Uid":                  {"uid-bob"},
 		"X-Remote-Extra-Scopes":         {"all"},
+		"X-Backend-User":                {"bob"},
+		"X-Backend-Group":               {"system:masters"},
+		"X-Backend-Extra-Scopes":        {"all"},
 		"X-Forwarded-For":               {"198.51.100.1"},
 		"X-Forwarded-Host":              {"evil.example.io"},
 		hops.Header:                     {"0"},
@@ -204,6 +207,20 @@ func TestForwarder_Headers(t *testing.T) {
 			user: alice(),
 			expected: with(forwarded(), aliceInRequestHeaders(), http.Header{
 				"X-Something-Nobody-Thought-Of": {"value"},
+			}),
+		},
+		"request headers with the names the backend reads": {
+			opts: Options{
+				Identity:          IdentityRequestHeader,
+				UserHeader:        "X-Backend-User",
+				GroupHeader:       "X-Backend-Group",
+				ExtraHeaderPrefix: "X-Backend-Extra-",
+			},
+			user: alice(),
+			expected: with(forwarded(), http.Header{
+				"X-Backend-User":  {"alice"},
+				"X-Backend-Group": {"team-a", "team-b"},
+				"X-Backend-Extra-Authentication.kcp.io%2fscopes": {"cluster:abc"},
 			}),
 		},
 		"request headers carry an anonymous user": {
@@ -519,10 +536,41 @@ func TestNew_AllowedHeaders(t *testing.T) {
 
 	cases := map[string]struct {
 		identity Identity
-		headers  []string
-		prefixes []string
-		wantErr  bool
+		// userHeader is the name the backend reads the user from, X-Remote-User if empty.
+		userHeader string
+		headers    []string
+		prefixes   []string
+		wantErr    bool
 	}{
+		"user header of the backend": {
+			identity:   IdentityRequestHeader,
+			userHeader: "X-Backend-User",
+			headers:    []string{"X-Backend-User"},
+			wantErr:    true,
+		},
+		// Another server on the way may still believe the usual name.
+		"usual user header although the backend reads another": {
+			identity:   IdentityRequestHeader,
+			userHeader: "X-Backend-User",
+			headers:    []string{"X-Remote-User"},
+			wantErr:    true,
+		},
+		"prefix covering the user header of the backend": {
+			identity:   IdentityRequestHeader,
+			userHeader: "X-Backend-User",
+			prefixes:   []string{"X-Backend-"},
+			wantErr:    true,
+		},
+		"user header that is an impersonation header": {
+			identity:   IdentityRequestHeader,
+			userHeader: "Impersonate-User",
+			wantErr:    true,
+		},
+		"user header that is the hop header": {
+			identity:   IdentityRequestHeader,
+			userHeader: hops.Header,
+			wantErr:    true,
+		},
 		"safe headers": {
 			identity: IdentityRequestHeader,
 			headers:  SafeAllowedHeaders(),
@@ -606,6 +654,7 @@ func TestNew_AllowedHeaders(t *testing.T) {
 				Target:                toBackend,
 				Transport:             &backend{},
 				Identity:              cas.identity,
+				UserHeader:            cas.userHeader,
 				AllowedHeaders:        cas.headers,
 				AllowedHeaderPrefixes: cas.prefixes,
 			})
