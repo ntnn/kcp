@@ -53,23 +53,21 @@ const servicePrefix = "/services/cache"
 // so that probes and scrapers can reach the cache server directly.
 // Every other request is rejected with 403.
 func WithScope(handler http.Handler) http.Handler {
-	mux := routing.NewMux(routing.MuxOptions{
-		Segments: map[string]routing.Segment{
-			"shard": shardSegment,
-			framework.ClusterWildcard: filters.WithPartialMetadata(
-				routing.ClusterSegment(routing.ClusterOptions{AllowWildcard: true}),
-			),
-		},
-		StripPrefix: true,
-	})
+	mux := routing.NewMux(routing.MuxOptions{StripPrefix: true})
+	segments := map[string]routing.Segment{
+		"shard": shardSegment,
+		framework.ClusterWildcard: filters.WithPartialMetadata(
+			routing.ClusterSegment(routing.ClusterOptions{AllowWildcard: true}),
+		),
+	}
 
 	unscoped := append([]string{"/livez", "/readyz", "/healthz"}, shardpaths.Paths.UnsortedList()...)
 
-	mux.Handle("/shards/{shard}/clusters/{cluster}", handler)
-	mux.Handle(servicePrefix+"/shards/{shard}/clusters/{cluster}", handler)
+	mux.Handle("/shards/{shard}/clusters/{cluster}", segments, handler)
+	mux.Handle(servicePrefix+"/shards/{shard}/clusters/{cluster}", segments, handler)
 	for _, path := range unscoped {
-		mux.Handle(path, handler)
-		mux.Handle(servicePrefix+path, http.StripPrefix(servicePrefix, handler))
+		mux.Handle(path, nil, handler)
+		mux.Handle(servicePrefix+path, nil, http.StripPrefix(servicePrefix, handler))
 	}
 
 	return mux
