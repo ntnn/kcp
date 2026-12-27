@@ -26,8 +26,6 @@ import (
 
 	"k8s.io/apiserver/pkg/authentication/user"
 	"k8s.io/apiserver/pkg/endpoints/request"
-
-	"github.com/kcp-dev/virtual-workspace-framework/pkg/routing"
 )
 
 // A logical cluster name the index does not know must only be served to kcp itself:
@@ -48,11 +46,12 @@ func TestWithRejectUnknownCluster(t *testing.T) {
 	}
 	known := func(t *testing.T) context.Context {
 		t.Helper()
-		return withResult(t, routing.Result{Cluster: "abc", Shard: "test-shard"})
+		return withResolved(t, "abc")
 	}
+	// A cluster without a shard from the routing.
 	unknown := func(t *testing.T) context.Context {
 		t.Helper()
-		return withResult(t, routing.Result{Cluster: "abc"})
+		return request.WithCluster(t.Context(), request.Cluster{Name: "abc"})
 	}
 
 	tests := []struct {
