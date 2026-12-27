@@ -186,22 +186,60 @@ func TestWithShardLevelPaths_MountPassesThrough(t *testing.T) {
 	require.True(t, nextCalled, "a shard-level path on a mounted workspace belongs to the mount target")
 }
 
-func TestWithMountBypass(t *testing.T) {
+// What the shard serves below /services/ must only answer a request that is
+// for nothing else: a request for a cluster was routed as one, whatever
+// follows the cluster in its path.
+func TestWithScopedBypass(t *testing.T) {
 	t.Parallel()
 
-	var muxCalled, chainCalled bool
-	mux := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { muxCalled = true })
-	chain := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { chainCalled = true })
-	h := WithMountBypass(mux, chain)
+	tests := []struct {
+		name string
+		ctx  func(t *testing.T) context.Context
+		// wantMux is whether the request may be answered by what is registered on the mux.
+		wantMux bool
+	}{
+		{
+			name: "no cluster",
+			ctx: func(t *testing.T) context.Context {
+				t.Helper()
+				return request.WithCluster(t.Context(), request.Cluster{})
+			},
+			wantMux: true,
+		},
+		{
+			name: "logical cluster",
+			ctx: func(t *testing.T) context.Context {
+				t.Helper()
+				return withResolved(t, "abc")
+			},
+		},
+		{
+			name: "cluster wildcard",
+			ctx: func(t *testing.T) context.Context {
+				t.Helper()
+				return request.WithCluster(t.Context(), request.Cluster{Wildcard: true})
+			},
+		},
+		{
+			name: "mounted workspace",
+			ctx:  withMount,
+		},
+	}
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/services/foo", http.NoBody)
-	h.ServeHTTP(httptest.NewRecorder(), req)
-	require.True(t, muxCalled, "non-mount requests go through the mux")
-	require.False(t, chainCalled)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-	muxCalled, chainCalled = false, false
-	req = httptest.NewRequestWithContext(withMount(t), http.MethodGet, "/services/foo", http.NoBody)
-	h.ServeHTTP(httptest.NewRecorder(), req)
-	require.True(t, chainCalled, "mount requests bypass the mux, even when the remaining path matches a registered prefix")
-	require.False(t, muxCalled)
+			var muxCalled, chainCalled bool
+			mux := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { muxCalled = true })
+			chain := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { chainCalled = true })
+
+			// What is left of /clusters/<cluster>/services/foo.
+			req := httptest.NewRequestWithContext(tc.ctx(t), http.MethodGet, "/services/foo", http.NoBody)
+			WithScopedBypass(mux, chain).ServeHTTP(httptest.NewRecorder(), req)
+
+			require.Equal(t, tc.wantMux, muxCalled)
+			require.Equal(t, !tc.wantMux, chainCalled)
+		})
+	}
 }

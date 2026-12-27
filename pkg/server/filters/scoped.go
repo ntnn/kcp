@@ -19,17 +19,19 @@ package filters
 import (
 	"net/http"
 
+	"k8s.io/apiserver/pkg/endpoints/request"
+
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/routing"
 )
 
-// WithMountBypass sends requests for mounted workspaces straight into chain
-// and everything else through mux. The mux in front of the shard's handler
-// chain registers path prefixes (e.g. /services/ for the embedded virtual
-// workspace server) that must not capture a request whose remaining path, after
-// the mounted workspace prefix was stripped, happens to start with one of them.
-func WithMountBypass(mux, chain http.Handler) http.Handler {
+// WithScopedBypass sends requests for a logical cluster, the cluster wildcard
+// or a mounted workspace straight into chain, and only the others through mux.
+func WithScopedBypass(mux, chain http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if routing.MountFrom(req.Context()) != nil {
+		ctx := req.Context()
+		cluster := request.ClusterFrom(ctx)
+		scoped := cluster != nil && (cluster.Wildcard || !cluster.Name.Empty())
+		if scoped || routing.MountFrom(ctx) != nil {
 			chain.ServeHTTP(w, req)
 			return
 		}
