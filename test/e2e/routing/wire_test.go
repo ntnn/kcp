@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -34,6 +35,7 @@ import (
 	"github.com/kcp-dev/sdk/apis/core"
 	kcptesting "github.com/kcp-dev/sdk/testing"
 	kcptestingserver "github.com/kcp-dev/sdk/testing/server"
+	"github.com/kcp-dev/virtual-workspace-framework/pkg/hops"
 
 	"github.com/kcp-dev/kcp/test/e2e/framework"
 )
@@ -41,6 +43,12 @@ import (
 // get sends a GET for path as it is written, without following a redirect,
 // and returns the status and the body of the answer.
 func get(t *testing.T, cfg *rest.Config, path string) (int, string) {
+	t.Helper()
+	return getWith(t, cfg, path, nil)
+}
+
+// getWith is get with request headers.
+func getWith(t *testing.T, cfg *rest.Config, path string, header http.Header) (int, string) {
 	t.Helper()
 
 	transport, err := rest.TransportFor(cfg)
@@ -54,6 +62,9 @@ func get(t *testing.T, cfg *rest.Config, path string) (int, string) {
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, cfg.Host+path, http.NoBody)
 	require.NoError(t, err)
+	for name, values := range header {
+		req.Header[name] = values
+	}
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 	defer resp.Body.Close()
@@ -177,6 +188,51 @@ func TestWorkspaceWithoutAccessAnswersLikeAMissingOne(t *testing.T) {
 			require.Equal(t, http.StatusForbidden, existingCode, "body: %s", existingBody)
 			require.Equal(t, missingBody, existingBody)
 		})
+	}
+}
+
+// The count of the forwarders a request went through is a header, and a client can set it.
+// What a server answers when the count is too high must not tell a workspace that exists from one that does not.
+func TestHopCountDoesNotTellWhetherAWorkspaceExists(t *testing.T) {
+	t.Parallel()
+	framework.Suite(t, framework.ParallelSuite)
+
+	server := kcptesting.SharedKcpServer(t)
+	_, workspace := kcptesting.NewWorkspaceFixture(t, server, core.RootCluster.Path())
+	existing := "/clusters/" + workspace.Spec.Cluster + "/api/v1/namespaces"
+	const missing = "/clusters/doesnotexist/api/v1/namespaces"
+
+	// A caller that is nobody in particular: it has no access to any workspace.
+	const user = "routing-wire-user"
+	targets := map[string]*rest.Config{
+		// The front-proxy of a sharded setup, else the shard.
+		"server": server.ClientCAUserConfig(t, server.BaseConfig(t), user),
+	}
+	for _, shard := range server.ShardNames() {
+		targets["shard "+shard] = server.ClientCAUserConfig(t, server.ShardSystemMasterBaseConfig(t, shard), user)
+	}
+
+	counts := map[string]string{
+		"at the limit":        strconv.Itoa(hops.Max),
+		"one below the limit": strconv.Itoa(hops.Max - 1),
+		"far above the limit": "100",
+		"not a number":        "lots",
+		"empty":               "",
+	}
+
+	for targetName, cfg := range targets {
+		for title, count := range counts {
+			t.Run(targetName+"/"+title, func(t *testing.T) {
+				t.Parallel()
+
+				header := http.Header{hops.Header: {count}}
+				missingCode, missingBody := getWith(t, cfg, missing, header)
+				existingCode, existingBody := getWith(t, cfg, existing, header)
+
+				require.Equal(t, missingCode, existingCode)
+				require.Equal(t, missingBody, existingBody)
+			})
+		}
 	}
 }
 
