@@ -32,7 +32,7 @@ type ImpersonatingOptions struct {
 
 	// User returns the user to impersonate for a request.
 	// The user of the request if nil.
-	User func(req *http.Request) (user.Info, error)
+	User func(req *http.Request) (*user.DefaultInfo, error)
 }
 
 // impersonating is the handler NewImpersonating returns.
@@ -63,12 +63,16 @@ func NewImpersonating(opts ImpersonatingOptions) (http.Handler, error) {
 func (fwd *impersonating) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	impersonated, _ := request.UserFrom(req.Context())
 	if fwd.opts.User != nil {
-		var err error
-		impersonated, err = fwd.opts.User(req)
+		instead, err := fwd.opts.User(req)
 		if err != nil {
 			refuse(w, req, fmt.Errorf("getting the user to impersonate: %w", err))
 			return
 		}
+		if instead == nil {
+			refuse(w, req, errors.New("no user to impersonate"))
+			return
+		}
+		impersonated = instead
 	}
 
 	// Without a user the backend would only see the identity of the transport.

@@ -35,14 +35,14 @@ func TestNewImpersonating(t *testing.T) {
 
 	cases := map[string]struct {
 		// impersonate is the User option, the user of the request if nil.
-		impersonate func(*http.Request) (user.Info, error)
+		impersonate func(*http.Request) (*user.DefaultInfo, error)
 		expected    http.Header
 	}{
 		"user of the request": {
 			expected: with(forwarded(), aliceImpersonated()),
 		},
 		"user the forwarder is told to impersonate instead": {
-			impersonate: func(*http.Request) (user.Info, error) {
+			impersonate: func(*http.Request) (*user.DefaultInfo, error) {
 				return &user.DefaultInfo{
 					Name:   "owner",
 					Groups: []string{"owners"},
@@ -87,7 +87,7 @@ func Test_impersonating_ServeHTTP(t *testing.T) {
 		// user is the user of the request, none if nil.
 		user user.Info
 		// impersonate is the User option, the user of the request if nil.
-		impersonate func(*http.Request) (user.Info, error)
+		impersonate func(*http.Request) (*user.DefaultInfo, error)
 	}{
 		"no user": {},
 		"user without a name": {
@@ -95,19 +95,19 @@ func Test_impersonating_ServeHTTP(t *testing.T) {
 		},
 		"no user to impersonate instead": {
 			user: alice(),
-			impersonate: func(*http.Request) (user.Info, error) {
+			impersonate: func(*http.Request) (*user.DefaultInfo, error) {
 				return nil, nil //nolint:nilnil // what a careless User does
 			},
 		},
 		"user to impersonate instead has no name": {
 			user: alice(),
-			impersonate: func(*http.Request) (user.Info, error) {
+			impersonate: func(*http.Request) (*user.DefaultInfo, error) {
 				return nameless, nil
 			},
 		},
 		"user to impersonate instead is refused": {
 			user: alice(),
-			impersonate: func(*http.Request) (user.Info, error) {
+			impersonate: func(*http.Request) (*user.DefaultInfo, error) {
 				return nil, errors.New("owner of workspace secret-project is in system:masters")
 			},
 		},
