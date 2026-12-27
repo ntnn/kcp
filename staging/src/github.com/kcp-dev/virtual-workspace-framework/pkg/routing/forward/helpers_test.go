@@ -309,7 +309,7 @@ func Test_send_Hops(t *testing.T) {
 		},
 		"a request at the limit is not forwarded": {
 			inbound: http.Header{hops.Header: {"4"}},
-			code:    http.StatusLoopDetected,
+			code:    http.StatusForbidden,
 		},
 	}
 

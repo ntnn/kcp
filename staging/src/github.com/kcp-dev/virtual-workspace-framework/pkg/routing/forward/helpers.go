@@ -70,8 +70,12 @@ func send(w http.ResponseWriter, req *http.Request, opts Options, identity http.
 
 	inboundHops := hops.From(req.Header)
 	if hops.Exceeded(inboundHops) {
+		// When the hops are exceeded the request is answered with
+		// a generic 403 to prevent a malicious caller gaining knowledge
+		// of existing mounts, workspaces, etc.pp. by inspecting the
+		// difference in the returned error codes and values.
 		logger.Info("refusing to forward request: forwarded too often, the targets likely form a loop", "hops", inboundHops)
-		respond(w, req, http.StatusLoopDetected, "the request was forwarded too often, the targets form a loop")
+		routing.Forbidden().ServeHTTP(w, req)
 		return
 	}
 
