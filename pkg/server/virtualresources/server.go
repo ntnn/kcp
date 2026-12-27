@@ -20,7 +20,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/http/httputil"
 	"net/url"
 	"strings"
 
@@ -44,13 +43,13 @@ import (
 	"github.com/kcp-dev/logicalcluster/v3"
 	apisv1alpha2 "github.com/kcp-dev/sdk/apis/apis/v1alpha2"
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/hops"
+	"github.com/kcp-dev/virtual-workspace-framework/pkg/routing/forward"
 
 	cacheclient "github.com/kcp-dev/kcp/pkg/cache/client"
 	"github.com/kcp-dev/kcp/pkg/cache/client/shard"
 	"github.com/kcp-dev/kcp/pkg/endpointslice"
 	"github.com/kcp-dev/kcp/pkg/indexers"
 	"github.com/kcp-dev/kcp/pkg/logging"
-	"github.com/kcp-dev/kcp/pkg/proxy/authheaders"
 	"github.com/kcp-dev/kcp/pkg/reconciler/dynamicrestmapper"
 	kcpfilters "github.com/kcp-dev/kcp/pkg/server/filters"
 )
@@ -317,7 +316,7 @@ func (s *Server) handleResource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	vrHandler, err := newVirtualResourceHandler(klog.FromContext(ctx), s.Extra.VWClientConfig, vrEndpointURL, clusterNameOrWildcard.String(), inboundHops)
+	vrHandler, err := newVirtualResourceHandler(klog.FromContext(ctx), s.Extra.VWClientConfig, vrEndpointURL, clusterNameOrWildcard.String())
 	if err != nil {
 		utilruntime.HandleError(err)
 		responsewriters.ErrorNegotiated(
@@ -398,7 +397,9 @@ func (s *Server) getAPIBindingForRequest(
 	return nil, nil
 }
 
-func newVirtualResourceHandler(logger klog.Logger, cfg *rest.Config, vwURL, clusterNameOrWildcard string, inboundHops int) (http.Handler, error) {
+func newVirtualResourceHandler(logger klog.Logger, cfg *rest.Config, vwURL, clusterNameOrWildcard string) (http.Handler, error) {
+	// TODO: this builds a forwarder and looks up a transport per request. It should
+	// be one forwarder of the server that resolves the target per request.
 	scopedURL, err := url.Parse(virtualResourceURLWithCluster(vwURL, clusterNameOrWildcard))
 	if err != nil {
 		return nil, err
@@ -409,30 +410,20 @@ func newVirtualResourceHandler(logger klog.Logger, cfg *rest.Config, vwURL, clus
 		return nil, err
 	}
 
-	proxy := &httputil.ReverseProxy{
-		Transport: tr,
-		ErrorLog:  logging.NewReverseProxyErrorLog(logger),
-		Rewrite: func(r *httputil.ProxyRequest) {
-			r.SetURL(scopedURL)
-			hops.Set(r.Out.Header, inboundHops+1)
-			// Say who asked.
-			//
-			// The connection to the virtual workspace authenticates as this shard,
-			// so without this the virtual workspace sees the shard and authorizes
-			// that instead of the caller -- and a provider's backend is told the
-			// shard's identity rather than the user's. The virtual workspace
-			// believes these headers only over a connection whose client
-			// certificate its --requestheader-client-ca-file trusts, which is the
-			// same arrangement the front proxy already uses to reach shards.
-			//
-			// Stamping strips any inbound copies first, so a client cannot assert
-			// an identity by setting the headers itself.
-			user, _ := genericapirequest.UserFrom(r.Out.Context())
-			authheaders.Default().Stamp(r.Out.Header, user)
+	return forward.NewRequestHeader(forward.RequestHeaderOptions{
+		Options: forward.Options{
+			Target: func(req *http.Request) (*url.URL, error) {
+				target := *scopedURL
+				target.Path = strings.TrimSuffix(scopedURL.Path, "/") + req.URL.Path
+				target.RawPath = ""
+				target.RawQuery = req.URL.RawQuery
+				return &target, nil
+			},
+			Transport:      tr,
+			AllowedHeaders: forward.SafeAllowedHeaders(),
+			ErrorLog:       logging.NewReverseProxyErrorLog(logger),
 		},
-	}
-
-	return proxy, nil
+	})
 }
 
 func virtualResourceURLWithCluster(vwURL, clusterNameOrWildcard string) string {
