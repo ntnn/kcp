@@ -127,7 +127,7 @@ func Test_impersonating_ServeHTTP(t *testing.T) {
 			rec := httptest.NewRecorder()
 			fwd.ServeHTTP(rec, inbound(t, cas.user, spoofed()))
 
-			assert.Equal(t, http.StatusInternalServerError, rec.Code)
+			assert.Equal(t, http.StatusForbidden, rec.Code)
 			assert.Nil(t, recorder.got, "the request must not reach the backend")
 			assert.NotContains(t, rec.Body.String(), "secret-project", "the answer must not carry the reason")
 		})

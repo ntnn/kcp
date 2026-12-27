@@ -29,7 +29,15 @@ import (
 	"k8s.io/klog/v2"
 
 	"github.com/kcp-dev/virtual-workspace-framework/pkg/hops"
+	"github.com/kcp-dev/virtual-workspace-framework/pkg/routing"
 )
+
+// forbid rejects a request without a caller to vouch for, with the answer
+// every rejected request gets: what a client cannot tell apart it cannot probe.
+func forbid(w http.ResponseWriter, req *http.Request, reason error) {
+	klog.FromContext(req.Context()).V(4).Info("rejecting request", "reason", reason.Error())
+	routing.Forbidden().ServeHTTP(w, req)
+}
 
 // refuse refuses a request with the error logged and a generic message for the client.
 func refuse(w http.ResponseWriter, req *http.Request, reason error) {

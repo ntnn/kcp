@@ -53,7 +53,7 @@ type requestHeader struct {
 // The forwarder has authenticated the caller and vouches for the callers identity.
 // The backend must authorize.
 //
-// Requests without a user are not forwarded.
+// Requests without a user are rejected with 403, as the routing rejects a request.
 // Anonymous requests are forwarded.
 //
 // The users credentials are not forwarded.
@@ -103,7 +103,7 @@ func (fwd *requestHeader) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	// Without a user the backend would only see the identity of the transport.
 	user, ok := request.UserFrom(req.Context())
 	if !ok || user.GetName() == "" {
-		refuse(w, req, errors.New("no user to tell the backend about"))
+		forbid(w, req, errors.New("no user to tell the backend about"))
 		return
 	}
 

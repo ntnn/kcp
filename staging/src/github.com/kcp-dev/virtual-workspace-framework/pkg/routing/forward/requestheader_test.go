@@ -173,7 +173,7 @@ func Test_requestHeader_ServeHTTP(t *testing.T) {
 			rec := httptest.NewRecorder()
 			fwd.ServeHTTP(rec, inbound(t, caller, spoofed()))
 
-			assert.Equal(t, http.StatusInternalServerError, rec.Code)
+			assert.Equal(t, http.StatusForbidden, rec.Code)
 			assert.Nil(t, recorder.got, "the request must not reach the backend")
 		})
 	}
