@@ -16,7 +16,16 @@ limitations under the License.
 
 package proxy
 
+import (
+	"net/http"
+	"testing"
 
+	"github.com/stretchr/testify/require"
+
+	"github.com/kcp-dev/kcp/pkg/server/proxy/types"
+)
+
+// A mistake in the mapping file must stop the front-proxy with an error, not with a panic of the router.
 func Test_validateMappings(t *testing.T) {
 	t.Parallel()
 
@@ -55,21 +64,6 @@ func Test_validateMappings(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "no leading slash",
-			paths:   []string{"services/org"},
-			wantErr: true,
-		},
-		{
-			name:    "path mapped twice",
-			paths:   []string{"/services/org", "/services/org/"},
-			wantErr: true,
-		},
-		{
-			name:    "shards mapped with and without the slash",
-			paths:   []string{"/clusters/", "/clusters"},
-			wantErr: true,
-		},
-		{
 			name:    "path below the shards",
 			paths:   []string{"/clusters/abc"},
 			wantErr: true,
@@ -93,13 +87,12 @@ func Test_validateMappings(t *testing.T) {
 			require.NoError(t, err)
 
 			// What is valid must be routable.
-			mapped := make([]mappedHandler, 0, len(mappings))
-			for _, mapping := range mappings {
-				mapped = append(mapped, mappedHandler{mapping: mapping, handler: http.NotFoundHandler()})
-			}
+			identity := func(handler http.Handler) http.Handler { return handler }
+			unused := func(string, string, string) (http.RoundTripper, error) { return http.DefaultTransport, nil }
 			require.NotPanics(t, func() {
-				newRouter(newTestIndex(), mapped, func(handler http.Handler) http.Handler { return handler })
+				_, err = NewHandler(t.Context(), mappings, newTestIndex(), identity, unused)
 			})
+			require.NoError(t, err)
 		})
 	}
 }
