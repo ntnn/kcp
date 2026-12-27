@@ -50,12 +50,37 @@ func SafeAllowedHeaders() []string {
 	}
 }
 
-// disallowedHeaders are headers and header prefixes the forwarder never accepts as AllowedHeaders or AllowedHeaderPrefixes.
-var disallowedHeaders = []string{
-	requestHeaderPrefix,
-	hops.Header,
+const (
+	authorizationHeader = "Authorization"
+	impersonationPrefix = "Impersonate-"
+	requestHeaderPrefix = "X-Remote-"
+)
+
+// sanitizedHeaders are headers that are sanitized by [httputil.ReverseProxy]
+// and automatically set on the outgoing request.
+var sanitizedHeaders = []string{
+	"Connection",
+	"Upgrade",
+	"Te",
 }
 
+// reservedHeaders are headers and prefixes that must not be configured as allowed headers.
+//
+// A forwarder may still configure these itself, but they must be coming
+// from the forwarded request directly.
+//
+// This list is used only as prefixes regardless of a trailing `-`, this is deliberate.
+var reservedHeaders = append(
+	[]string{
+		authorizationHeader,
+		impersonationPrefix,
+		requestHeaderPrefix,
+		hops.Header,
+	},
+	sanitizedHeaders...,
+)
+
+// anyPrefix reports whether s starts with any of prefixes.
 func anyPrefix(prefixes []string, s string) bool {
 	return slices.IndexFunc(
 		prefixes,
@@ -65,82 +90,84 @@ func anyPrefix(prefixes []string, s string) bool {
 	) >= 0
 }
 
-func prefixesAny(prefix string, s []string) bool {
-	return slices.IndexFunc(
-		s,
-		func(item string) bool {
-			return strings.HasPrefix(item, prefix)
-		},
-	) >= 0
-}
+// validateAllowedHeaders validates that each header in allowed is not
+// in [reservedHeaders] or reserved.
+func validateAllowedHeaders(allowed, reserved []string) ([]string, error) {
+	reserved = slices.Concat(reservedHeaders, reserved)
 
-// validateAllowedHeaders canonicalizes and validates the allowed headers and prefixes.
-func (o *Options) validateAllowedHeaders() error {
-	// The impersonate headers must be forward-able by the front-proxy,
-	// so a user can be authenticated and authorized by the front-proxy
-	// and set on the request headers and allow that user to impersonate
-	// another one.
-	disHeaders := slices.Clone(disallowedHeaders)
-	// On top of X-Remote-, which is disallowed regardless of what the backend reads.
-	disHeaders = append(disHeaders,
-		o.UserHeader,
-		o.GroupHeader,
-		o.ExtraHeaderPrefix,
-	)
-	if o.Identity != IdentityRequestHeader {
-		disHeaders = append(disHeaders,
-			impersonationPrefix,
-		)
-	}
-
-	names := make([]string, 0, len(o.AllowedHeaders))
-	for _, name := range o.AllowedHeaders {
+	names := make([]string, 0, len(allowed))
+	for _, name := range allowed {
 		name = http.CanonicalHeaderKey(name)
-		if anyPrefix(disHeaders, name) {
-			return fmt.Errorf("header %q is not allowed", name)
+		for _, taken := range reserved {
+			if strings.HasPrefix(name, taken) {
+				return nil, fmt.Errorf("header %q cannot be allowed", name)
+			}
 		}
 		names = append(names, name)
 	}
-	o.AllowedHeaders = names
 
-	prefixes := make([]string, 0, len(o.AllowedHeaderPrefixes))
-	for _, prefix := range o.AllowedHeaderPrefixes {
-		prefix = http.CanonicalHeaderKey(prefix)
-		if anyPrefix(disHeaders, prefix) || prefixesAny(prefix, disHeaders) {
-			return fmt.Errorf("header prefix %q is not allowed", prefix)
-		}
-		prefixes = append(prefixes, prefix)
-	}
-	o.AllowedHeaderPrefixes = prefixes
-
-	return nil
+	return names, nil
 }
 
-// allowedHeaders builds returns a new [http.Header] with the allowed headers copied over from src.
-func (fwd *forwarder) allowedHeaders(src http.Header) http.Header {
+// copyHeaders returns a new http.Header with the headers of src that are
+// named in allowedHeaders or allowedPrefixes. A name in allowedPrefixes
+// that ends in a dash stands for every header starting with it.
+func copyHeaders(src http.Header, allowedHeaders, allowedPrefixes []string) http.Header {
 	header := http.Header{}
 
-	for _, name := range fwd.opts.AllowedHeaders {
-		if values, ok := src[name]; ok {
-			header[name] = values
+	for _, allowedHeader := range allowedHeaders {
+		if values, ok := src[allowedHeader]; ok {
+			header[allowedHeader] = values
 		}
 	}
 
 	// Set by httputil.ReverseProxy after it removed what the client sent.
-	for _, name := range []string{"Connection", "Upgrade", "Te"} {
+	for _, name := range sanitizedHeaders {
 		if values, ok := src[name]; ok {
 			header[name] = values
 		}
 	}
 
-	for name, values := range src {
-		for _, prefix := range fwd.opts.AllowedHeaderPrefixes {
-			if strings.HasPrefix(name, prefix) {
-				header[name] = values
-				break
+	for _, allowedPrefix := range allowedPrefixes {
+		if !strings.HasSuffix(allowedPrefix, "-") {
+			if values, ok := src[allowedPrefix]; ok {
+				header[allowedPrefix] = values
+			}
+			continue
+		}
+		for candidate, values := range src {
+			if strings.HasPrefix(candidate, allowedPrefix) {
+				header[candidate] = values
 			}
 		}
 	}
 
 	return header
+}
+
+// headerKeyEscape %-encodes every byte of an extra key that is not legal
+// in a header name, and '%' itself, so that the backend's url.PathUnescape restores the key.
+//
+// This and legalHeaderKeyByte are copies of k8s.io/client-go/transport's unexported versions.
+// url.PathEscape leaves ':', '@' and '=', which the transport refuses in a header name.
+func headerKeyEscape(key string) string {
+	buf := strings.Builder{}
+	for i := range len(key) {
+		b := key[i]
+		if !legalHeaderKeyByte(b) || b == '%' {
+			fmt.Fprintf(&buf, "%%%02X", b)
+			continue
+		}
+		buf.WriteByte(b)
+	}
+	return buf.String()
+}
+
+// legalHeaderKeyByte reports whether b is an RFC 7230 token character.
+func legalHeaderKeyByte(b byte) bool {
+	switch {
+	case 'a' <= b && b <= 'z', 'A' <= b && b <= 'Z', '0' <= b && b <= '9':
+		return true
+	}
+	return strings.IndexByte("!#$%&'*+-.^_`|~", b) >= 0
 }

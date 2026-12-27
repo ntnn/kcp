@@ -14,10 +14,10 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package forward forwards requests to a backend.
+// Package forward forwards request to a backend. The forwarders differ
+// in how the backend learns the original caller.
 //
-// Headers are scrubbed to an explicit allow-list with some headers
-// being explicitly overwritten for e.g. impersonation.
-// The forwarder refuses to forward without either impersonation or
-// communicating user identity via request headers.
+// Every forwarder sanitizes the incoming request and builds the
+// outgoing request from scratch so only validated options and headers
+// are forwarded to the backend.
 package forward

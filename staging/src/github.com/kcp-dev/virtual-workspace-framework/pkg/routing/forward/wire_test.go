@@ -33,9 +33,8 @@ import (
 	"k8s.io/apiserver/pkg/endpoints/request"
 )
 
-// The request a backend gets is built from nothing.
-// The tests in this file send it over a real connection,
-// which a recording transport cannot stand in for.
+// The request a backend gets is built from nothing via [send].
+// The tests in this file send it over a real connection using [NewRequestHeader].
 
 // frontOf returns the address of a server forwarding to backend,
 // which is served over TLS as a forwarder demands.
@@ -46,12 +45,13 @@ func frontOf(t *testing.T, backend http.Handler) string {
 	backendServer := httptest.NewTLSServer(backend)
 	t.Cleanup(backendServer.Close)
 
-	fwd, err := New(Options{
-		Target: func(req *http.Request) (*url.URL, error) {
-			return url.Parse(backendServer.URL + req.URL.Path)
+	fwd, err := NewRequestHeader(RequestHeaderOptions{
+		Options: Options{
+			Target: func(req *http.Request) (*url.URL, error) {
+				return url.Parse(backendServer.URL + req.URL.Path)
+			},
+			Transport: backendServer.Client().Transport,
 		},
-		Transport: backendServer.Client().Transport,
-		Identity:  IdentityRequestHeader,
 	})
 	require.NoError(t, err)
 
@@ -63,7 +63,7 @@ func frontOf(t *testing.T, backend http.Handler) string {
 	return front.URL
 }
 
-func TestForwarder_BodyOfUnknownLength(t *testing.T) {
+func TestBodyOfUnknownLengthIsForwarded(t *testing.T) {
 	t.Parallel()
 
 	var got string
@@ -88,7 +88,7 @@ func TestForwarder_BodyOfUnknownLength(t *testing.T) {
 	assert.Equal(t, "first second", got)
 }
 
-func TestForwarder_ProtocolUpgrade(t *testing.T) {
+func TestProtocolUpgradeIsForwarded(t *testing.T) {
 	t.Parallel()
 
 	front := frontOf(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
