@@ -19,7 +19,9 @@ package builder
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"path"
@@ -28,6 +30,7 @@ import (
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apiserver/pkg/authentication/user"
 	"k8s.io/apiserver/pkg/authorization/authorizer"
 	genericapirequest "k8s.io/apiserver/pkg/endpoints/request"
 	genericapiserver "k8s.io/apiserver/pkg/server"
@@ -191,11 +194,6 @@ func BuildVirtualWorkspace(
 				return nil, err
 			}
 
-			forwardedHost, err := url.Parse(cfg.Host)
-			if err != nil {
-				return nil, err
-			}
-
 			lister := wildcardKcpInformers.Core().V1alpha1().LogicalClusters().Lister()
 			localWSTIndexer := wildcardKcpInformers.Tenancy().V1alpha1().WorkspaceTypes().Informer().GetIndexer()
 			cachedWSTIndexer := cachedKcpInformers.Tenancy().V1alpha1().WorkspaceTypes().Informer().GetIndexer()
@@ -205,29 +203,27 @@ func BuildVirtualWorkspace(
 			indexers.AddIfNotPresentOrDie(cachedWSTIndexer, cache.Indexers{
 				indexers.ByLogicalClusterPathAndName: indexers.IndexByLogicalClusterPathAndName,
 			})
-			return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			// impersonated returns the user a request of the initializer is forwarded as.
+			// Every error is a request that is not forwarded; the caller is told nothing about why.
+			impersonated := func(request *http.Request) (*user.DefaultInfo, error) {
 				cluster, err := genericapirequest.ClusterNameFrom(request.Context())
 				if err != nil {
-					http.Error(writer, fmt.Sprintf("could not determine cluster for request: %v", err), http.StatusInternalServerError)
-					return
+					return nil, fmt.Errorf("could not determine cluster for request: %w", err)
 				}
 				logicalCluster, err := lister.Cluster(cluster).Get(corev1alpha1.LogicalClusterName)
 				if err != nil {
-					http.Error(writer, fmt.Sprintf("error getting logicalcluster %s|%s: %v", cluster, corev1alpha1.LogicalClusterName, err), http.StatusInternalServerError)
-					return
+					return nil, fmt.Errorf("error getting logicalcluster %s|%s: %w", cluster, corev1alpha1.LogicalClusterName, err)
 				}
 
 				initializer := corev1alpha1.LogicalClusterInitializer(dynamiccontext.APIDomainKeyFrom(request.Context()))
 				if logicalCluster.Status.Phase != corev1alpha1.LogicalClusterPhaseInitializing || !initialization.InitializerPresent(initializer, logicalCluster.Status.Initializers) {
-					http.Error(writer, fmt.Sprintf("initializer %q cannot access this workspace", initializer), http.StatusForbidden)
-					return
+					return nil, fmt.Errorf("initializer %q cannot access this workspace", initializer)
 				}
 
 				// Refuse to proxy a request that re-enters "/services/" (another virtual
 				// workspace, e.g. /services/admin).
 				if authorization.LifecycleProxyPathEscapesWorkspace(request.URL.Path) {
-					http.Error(writer, fmt.Sprintf("initializer %q may not access virtual workspace endpoints (/services/...) outside the workspace being initialized", initializer), http.StatusForbidden)
-					return
+					return nil, fmt.Errorf("initializer %q may not access virtual workspace endpoints (/services/...) outside the workspace being initialized", initializer)
 				}
 
 				// Fetch the WorkspaceType the initializer originates from. If it
@@ -238,56 +234,41 @@ func BuildVirtualWorkspace(
 				//
 				// TODO(mjudeikis): Fallback should be removed in favor of always requiring
 				// initializerPermissions in the future releases.
-				wst, lookupErr := resolveInitializerWorkspaceType(initializer, localWSTIndexer, cachedWSTIndexer)
-				if lookupErr != nil {
-					klog.FromContext(request.Context()).Error(lookupErr, "WorkspaceType lookup for initializer failed; refusing to proxy", "initializer", initializer)
-					http.Error(writer, fmt.Sprintf("initializer %q: WorkspaceType not found in local or cached indexer; refusing to fall back to owner impersonation: %v", initializer, lookupErr), http.StatusServiceUnavailable)
-					return
+				wst, err := resolveInitializerWorkspaceType(initializer, localWSTIndexer, cachedWSTIndexer)
+				if err != nil {
+					klog.FromContext(request.Context()).Error(err, "WorkspaceType lookup for initializer failed; refusing to proxy", "initializer", initializer)
+					return nil, fmt.Errorf("initializer %q: WorkspaceType not found in local or cached indexer; refusing to fall back to owner impersonation: %w", initializer, err)
 				}
 
 				if wst != nil && len(wst.Spec.InitializerPermissions) > 0 {
 					caller := authorization.RequestUserInfo(request)
 					if caller == nil {
-						http.Error(writer, "no user information in request context", http.StatusInternalServerError)
-						return
+						return nil, errors.New("no user information in request context")
 					}
 
-					thisCfg := rest.CopyConfig(cfg)
-					extra := map[string][]string{}
-					for k, v := range caller.GetExtra() {
-						extra[k] = v
-					}
-					thisCfg.Impersonate = rest.ImpersonationConfig{
-						UserName: caller.GetName(),
-						UID:      caller.GetUID(),
+					return &user.DefaultInfo{
+						Name: caller.GetName(),
+						UID:  caller.GetUID(),
 						// The synthetic group identifies the request as coming from this initializer.
 						Groups: append([]string{authorization.InitializerGroup(initializer)}, caller.GetGroups()...),
-						Extra:  extra,
-					}
-					authenticatingTransport, err := rest.TransportFor(thisCfg)
-					if err != nil {
-						http.Error(writer, fmt.Sprintf("could not create round-tripper: %v", err), http.StatusInternalServerError)
-						return
-					}
-					virtualshared.ServeProxy(writer, request, forwardedHost, authenticatingTransport)
-					return
+						Extra:  maps.Clone(caller.GetExtra()),
+					}, nil
 				}
 
-				impersonate, err := virtualshared.OwnerImpersonationConfig(logicalCluster.Spec.CreatedBy)
+				owner, err := virtualshared.OwnerImpersonationConfig(logicalCluster.Spec.CreatedBy)
 				if err != nil {
-					http.Error(writer, fmt.Sprintf("LogicalCluster %s|%s: %v", cluster, corev1alpha1.LogicalClusterName, err), http.StatusForbidden)
-					return
+					return nil, fmt.Errorf("LogicalCluster %s|%s: %w", cluster, corev1alpha1.LogicalClusterName, err)
 				}
 
-				thisCfg := rest.CopyConfig(cfg)
-				thisCfg.Impersonate = impersonate
-				authenticatingTransport, err := rest.TransportFor(thisCfg)
-				if err != nil {
-					http.Error(writer, fmt.Sprintf("could not create round-tripper: %v", err), http.StatusInternalServerError)
-					return
-				}
-				virtualshared.ServeProxy(writer, request, forwardedHost, authenticatingTransport)
-			}), nil
+				return &user.DefaultInfo{
+					Name:   owner.UserName,
+					UID:    owner.UID,
+					Groups: owner.Groups,
+					Extra:  owner.Extra,
+				}, nil
+			}
+
+			return virtualshared.NewContentForwarder(cfg, impersonated)
 		}),
 	}
 
